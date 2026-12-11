@@ -51,42 +51,38 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
+          KS_FILE="$GITHUB_WORKSPACE/android/app/release-key.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release-key.jks
-            echo "KEYSTORE_PASS=$KEYSTORE_PASS" >> $GITHUB_ENV
-            echo "KEY_ALIAS=${KEY_ALIAS:-pcmaster}" >> $GITHUB_ENV
-            echo "KEY_PASS=${KEY_PASS:-$KEYSTORE_PASS}" >> $GITHUB_ENV
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> $GITHUB_ENV
+            echo "ANDROID_KEYSTORE_PASS=$KEYSTORE_PASS" >> $GITHUB_ENV
+            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS:-pcmaster}" >> $GITHUB_ENV
+            echo "ANDROID_KEY_PASS=${KEY_PASS:-$KEYSTORE_PASS}" >> $GITHUB_ENV
+            keytool -list -keystore "$KS_FILE" -storepass "$KEYSTORE_PASS" -alias "${KEY_ALIAS:-pcmaster}" >/dev/null
           else
             EPHEMERAL_PASS="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             keytool -genkeypair -v \
-              -keystore android/app/release-key.jks \
+              -keystore "$KS_FILE" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -alias pcmaster \
               -storepass "$EPHEMERAL_PASS" \
               -keypass "$EPHEMERAL_PASS" \
               -dname "CN=PC MASTER, OU=Mobile, O=PCMASTER, L=Riyadh, S=Riyadh, C=SA"
-            echo "KEYSTORE_PASS=$EPHEMERAL_PASS" >> $GITHUB_ENV
-            echo "KEY_ALIAS=pcmaster" >> $GITHUB_ENV
-            echo "KEY_PASS=$EPHEMERAL_PASS" >> $GITHUB_ENV
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> $GITHUB_ENV
+            echo "ANDROID_KEYSTORE_PASS=$EPHEMERAL_PASS" >> $GITHUB_ENV
+            echo "ANDROID_KEY_ALIAS=pcmaster" >> $GITHUB_ENV
+            echo "ANDROID_KEY_PASS=$EPHEMERAL_PASS" >> $GITHUB_ENV
           fi
 
-      - name: Build, align, and sign installable APK
+      - name: Build and verify signed APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk pc-master-ready.apk
           BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 \
-            app/build/outputs/apk/release/app-release-unsigned.apk \
-            app-aligned.apk
-          "$BUILD_TOOLS_DIR/apksigner" sign \
-            --ks app/release-key.jks \
-            --ks-pass "pass:$KEYSTORE_PASS" \
-            --key-pass "pass:$KEY_PASS" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --out pc-master-ready.apk \
-            app-aligned.apk
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose pc-master-ready.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 pc-master-ready.apk | tail -n 10
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --min-sdk-version 23 pc-master-ready.apk
 
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
