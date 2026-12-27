@@ -1,0 +1,240 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Database,
+  HardDrive,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import {
+  createGharbDiskImage,
+  deleteGharbDiskImage,
+  getGharbHostInfo,
+  isGharbVmNativeAvailable,
+  listGharbDiskImages,
+  type GharbDiskImage,
+  type GharbHostInfo,
+} from '../../core/GharbVmBridge';
+
+function formatBytes(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const exp = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)));
+  const amount = value / Math.pow(1024, exp);
+  return `${amount.toFixed(exp >= 2 ? 1 : 0)} ${units[exp]}`;
+}
+
+function diskSizeLabel(bytes: number): string {
+  return `${(bytes / (1024 ** 3)).toFixed(0)} GB`;
+}
+
+export const GharbVmPanel: React.FC = () => {
+  const nativeAvailable = isGharbVmNativeAvailable();
+  const [host, setHost] = useState<GharbHostInfo | null>(null);
+  const [disks, setDisks] = useState<GharbDiskImage[]>([]);
+  const [availableBytes, setAvailableBytes] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!nativeAvailable) {
+      setLoading(false);
+      setHost(null);
+      setDisks([]);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const [hostInfo, diskState] = await Promise.all([
+        getGharbHostInfo(),
+        listGharbDiskImages(),
+      ]);
+      setHost(hostInfo);
+      setDisks(diskState.disks);
+      setAvailableBytes(diskState.availableBytes);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر قراءة حالة GHARB.');
+    } finally {
+      setLoading(false);
+    }
+  }, [nativeAvailable]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const handleCreateDisk = async (sizeGiB: 32 | 64) => {
+    setBusy(`create-${sizeGiB}`);
+    setNotice(null);
+    setError(null);
+    try {
+      const diskName = `windows-${sizeGiB}g-${Date.now()}`;
+      await createGharbDiskImage(diskName, sizeGiB);
+      setNotice(`تم إنشاء حاوية قرص GHARB بسعة ${sizeGiB} جيجابايت.`);
+      await refresh();
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message === 'GHARB_ANDROID_PLUGIN_UNAVAILABLE'
+          ? 'إضافة GHARB الأصلية غير متاحة في هذه النسخة.'
+          : cause instanceof Error
+            ? cause.message
+            : 'تعذّر إنشاء القرص الافتراضي.',
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDeleteDisk = async (disk: GharbDiskImage) => {
+    const confirmed = window.confirm(
+      `حذف حاوية القرص ${disk.name}؟ لا يمكن التراجع عن حذف هذا الملف.`,
+    );
+    if (!confirmed) return;
+
+    setBusy(disk.id);
+    setNotice(null);
+    setError(null);
+    try {
+      await deleteGharbDiskImage(disk.id);
+      setNotice(`تم حذف ${disk.name}.`);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر حذف القرص.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+      <section className="rounded-3xl bg-slate-950 text-white p-6 sm:p-8 overflow-hidden relative">
+        <div className="absolute -top-16 -end-10 w-56 h-56 rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
+        <div className="relative flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+          <div className="space-y-2">
+            <div className="text-xs font-bold tracking-[0.2em] text-sky-300">GHARB VIRTUAL PC</div>
+            <h1 className="text-2xl sm:text-3xl font-black">نواة الحاسوب الافتراضي GHARB</h1>
+            <p className="text-sm text-slate-300 max-w-2xl leading-7">
+              طبقة التخزين والفحص الأولية داخل تطبيق تعلّم الكمبيوتر، مع إبقاء المحاكي التعليمي الحالي مستقلاً.
+            </p>
+          </div>
+          <div className="w-16 h-16 rounded-2xl border border-sky-400/30 bg-sky-400/10 flex items-center justify-center shrink-0">
+            <Cpu className="w-9 h-9 text-sky-300" />
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:p-5 flex gap-3">
+        <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <h2 className="font-bold text-amber-950">تنبيه تقني مهم</h2>
+          <p className="text-sm text-amber-900 leading-6">
+            هذه المرحلة تنشئ ملفات أقراص خام وتفحص الهاتف فقط. محرك المعالج الافتراضي وUEFI وتعريفات الشاشة والتخزين والشبكة لم تُدمج بعد؛ لذلك لا يمكن تشغيل Windows أو تثبيت ملف ISO من هذه الشاشة حالياً.
+          </p>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center gap-2 text-xs text-slate-500"><ShieldCheck className="w-4 h-4" /> حالة الإضافة</div>
+          <div className="mt-2 font-bold text-slate-900">{nativeAvailable ? 'متصلة بأندرويد' : 'تحتاج APK محدثاً'}</div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center gap-2 text-xs text-slate-500"><Cpu className="w-4 h-4" /> معمارية المعالج</div>
+          <div className="mt-2 font-bold text-slate-900" dir="ltr">{host?.primaryAbi || (nativeAvailable ? 'جارٍ الفحص...' : 'غير متاحة في المتصفح')}</div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center gap-2 text-xs text-slate-500"><Database className="w-4 h-4" /> المساحة الحرة</div>
+          <div className="mt-2 font-bold text-slate-900">{nativeAvailable ? formatBytes(availableBytes || host?.availableBytes || 0) : '—'}</div>
+        </div>
+      </div>
+
+      {!nativeAvailable && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700 leading-7">
+          افتح نسخة Android APK التي تحتوي على إضافة GHARB الأصلية لقراءة مواصفات الهاتف وإنشاء الأقراص. في المتصفح يمكن استعراض هذه الشاشة فقط.
+        </div>
+      )}
+
+      {host && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-slate-900">معلومات الجهاز المضيف</h2>
+            <button type="button" onClick={() => void refresh()} disabled={loading} className="p-2 rounded-lg border border-slate-200 text-slate-600 disabled:opacity-50" aria-label="تحديث">
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="bg-slate-50 rounded-xl p-3"><div className="text-xs text-slate-500">الجهاز</div><div className="font-semibold mt-1">{host.manufacturer} {host.model}</div></div>
+            <div className="bg-slate-50 rounded-xl p-3"><div className="text-xs text-slate-500">إصدار Android API</div><div className="font-semibold mt-1">{host.androidApi}</div></div>
+            <div className="bg-slate-50 rounded-xl p-3 col-span-2"><div className="text-xs text-slate-500">المعماريات المدعومة</div><div className="font-semibold mt-1 break-all" dir="ltr">{host.supportedAbis.join(', ') || 'Unknown'}</div></div>
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2"><HardDrive className="w-5 h-5 text-sky-600" /> إدارة الأقراص الافتراضية</h2>
+            <p className="text-sm text-slate-500 mt-1">ملفات RAW خاصة بالتطبيق، محفوظة في مساحة التطبيق الداخلية.</p>
+          </div>
+          <button type="button" onClick={() => void refresh()} disabled={!nativeAvailable || loading || busy !== null} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 flex items-center gap-2 disabled:opacity-40">
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> تحديث القائمة
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {[32, 64].map((size) => (
+            <button
+              key={size}
+              type="button"
+              disabled={!nativeAvailable || loading || busy !== null}
+              onClick={() => void handleCreateDisk(size as 32 | 64)}
+              className="min-h-14 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Plus className="w-4 h-4" />
+              {busy === `create-${size}` ? 'جارٍ الإنشاء...' : `إنشاء قرص فارغ ${size} GB`}
+            </button>
+          ))}
+        </div>
+
+        {notice && <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-start gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />{notice}</div>}
+        {error && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+
+        <div className="space-y-2">
+          {loading ? (
+            <div className="text-sm text-slate-500 p-4 text-center">جارٍ فحص أقراص GHARB...</div>
+          ) : disks.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">لا توجد أقراص GHARB حتى الآن.</div>
+          ) : disks.map((disk) => (
+            <div key={disk.id} className="rounded-xl border border-slate-200 p-3 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-sky-50 flex items-center justify-center shrink-0"><HardDrive className="w-5 h-5 text-sky-700" /></div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-slate-900 truncate">{disk.name}</div>
+                <div className="text-xs text-slate-500 mt-1">{diskSizeLabel(disk.sizeBytes)} · RAW · {new Date(disk.modifiedAt).toLocaleDateString()}</div>
+              </div>
+              <button type="button" onClick={() => void handleDeleteDisk(disk)} disabled={busy !== null} className="p-2 rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-40" aria-label={`حذف ${disk.name}`}>
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-slate-900 text-white p-5">
+        <div className="font-bold">ما الذي ينقص لتشغيل Windows فعلياً؟</div>
+        <ol className="list-decimal list-inside text-sm text-slate-300 leading-7 mt-2 space-y-1">
+          <li>محرك تعليمات x86-64 يعمل على ARM64.</li>
+          <li>آلة افتراضية وإقلاع UEFI وأجهزة تخزين وشاشة ولوحة مفاتيح.</li>
+          <li>ربط صورة ISO بالقرص الافتراضي واختبار تثبيت Windows.</li>
+          <li>شبكة افتراضية وملفات مشتركة وتحسين الأداء على Redmi 14C.</li>
+        </ol>
+      </section>
+    </div>
+  );
+};
