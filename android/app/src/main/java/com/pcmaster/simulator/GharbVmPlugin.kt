@@ -1,11 +1,18 @@
 package com.pcmaster.simulator
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
+import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.RandomAccessFile
@@ -159,4 +166,115 @@ class GharbVmPlugin : Plugin() {
         }
         call.resolve(JSObject().apply { put("deleted", true) })
     }
+
+    private fun externalDrivePreferences() =
+        context.getSharedPreferences("gharb_vm_storage", Context.MODE_PRIVATE)
+
+    private fun externalDriveDisplayName(uri: Uri): String {
+        return try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }?.takeIf { it.isNotBlank() }
+                ?: DocumentsContract.getTreeDocumentId(uri).substringAfter(':', "USB storage")
+        } catch (_: Exception) {
+            "USB / external storage"
+        }
+    }
+
+    @PluginMethod
+    fun chooseExternalDrive(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(call, intent, "onExternalDrivePicked")
+    }
+
+    @ActivityCallback
+    private fun onExternalDrivePicked(call: PluginCall?, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            call?.resolve(JSObject().apply { put("selected", false) })
+            return
+        }
+
+        val requestedFlags = result.data?.flags ?: 0
+        val persistableFlags = requestedFlags and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, persistableFlags)
+        } catch (error: Exception) {
+            call?.reject("Android could not keep access to this USB folder: ${error.message}")
+            return
+        }
+
+        val canWrite = context.contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isWritePermission
+        }
+        if (!canWrite) {
+            call?.reject("The selected storage did not grant write access. Select the USB drive folder again.")
+            return
+        }
+
+        val displayName = externalDriveDisplayName(uri)
+        externalDrivePreferences().edit()
+            .putString("tree_uri", uri.toString())
+            .putString("display_name", displayName)
+            .apply()
+
+        call?.resolve(JSObject().apply {
+            put("selected", true)
+            put("displayName", displayName)
+            put("writable", true)
+            put("treeId", try { DocumentsContract.getTreeDocumentId(uri) } catch (_: Exception) { "" })
+        })
+    }
+
+    @PluginMethod
+    fun getExternalDriveStatus(call: PluginCall) {
+        val prefs = externalDrivePreferences()
+        val rawUri = prefs.getString("tree_uri", null)
+        val uri = try { rawUri?.let { Uri.parse(it) } } catch (_: Exception) { null }
+        val permission = uri?.let { selected ->
+            context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == selected }
+        }
+        call.resolve(JSObject().apply {
+            put("selected", uri != null && permission != null)
+            put("displayName", prefs.getString("display_name", "") ?: "")
+            put("writable", permission?.isWritePermission == true)
+            put("readable", permission?.isReadPermission == true)
+            put("treeId", try { uri?.let { DocumentsContract.getTreeDocumentId(it) } ?: "" } catch (_: Exception) { "" })
+        })
+    }
+
+    @PluginMethod
+    fun forgetExternalDrive(call: PluginCall) {
+        val prefs = externalDrivePreferences()
+        val rawUri = prefs.getString("tree_uri", null)
+        try {
+            rawUri?.let { Uri.parse(it) }?.let { uri ->
+                val permission = context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri }
+                if (permission != null) {
+                    var flags = 0
+                    if (permission.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    if (permission.isWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    context.contentResolver.releasePersistableUriPermission(uri, flags)
+                }
+            }
+        } catch (_: Exception) {
+            // Clear the saved selection even if Android has already revoked the grant.
+        }
+        prefs.edit().remove("tree_uri").remove("display_name").apply()
+        call.resolve(JSObject().apply { put("forgotten", true) })
+    }
+
 }
