@@ -40,6 +40,11 @@ android {
         jvmTarget = '21'
     }
     buildTypes {
+        debug {
+            // Keep GHARB test builds installable beside the user's existing PC MASTER APK.
+            applicationIdSuffix ".gharbtest"
+            versionNameSuffix "-gharbtest"
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release
