@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator, FileSpreadsheet, Plus, Save } from 'lucide-react';
 import { useSimulatorStore } from '../store/useSimulatorStore';
 import { ROOT_IDS } from '../core/FileSystemEngine';
+import { prepareScreenInputFocus, setLastVirtualFocusedInput } from '../core/VirtualPointerEngine';
 
 type Grid = string[][];
 const COLS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -210,8 +211,13 @@ export const SpreadsheetApp: React.FC<SpreadsheetAppProps> = ({ initialFileId })
                     <td key={ref} className={active ? 'border-2 border-emerald-600 p-0' : 'border border-slate-300 p-0'}>
                       <input
                         value={active ? raw : displayCell(raw, ref, grid)}
-                        onFocus={() => setSelectedCell(ref)}
+                        onFocus={(event) => {
+                          setSelectedCell(ref);
+                          prepareScreenInputFocus(event.currentTarget);
+                          setLastVirtualFocusedInput(event.currentTarget);
+                        }}
                         onChange={(e) => updateCell(ref, e.target.value)}
+                        data-pc-preferred-input={active ? 'true' : undefined}
                         data-spreadsheet-active={active ? 'true' : undefined}
                         className={'w-full min-w-[76px] h-9 px-2 outline-none bg-transparent text-start ' + (rowIndex === 0 ? 'font-bold bg-emerald-50' : '')}
                         aria-label={'Cell ' + ref}
