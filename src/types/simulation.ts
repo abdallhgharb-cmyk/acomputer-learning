@@ -65,6 +65,26 @@ export type VFSNodeType =
   | 'spreadsheet'
   | 'shortcut';
 
+export interface VFSArchiveEntry {
+  name: string;
+  type: VFSNodeType;
+  path?: string[];
+  content?: string;
+  richHtml?: string;
+  tableData?: string[][];
+  embeddedImages?: string[];
+  imageSrc?: string;
+  mediaTrackId?: string;
+  appInstallId?: AppId;
+  shortcutTargetId?: string;
+  externalUrl?: string;
+  hostDrive?: DriveLetter;
+  hostPath?: string[];
+  mimeType?: string;
+  fileSizeBytes?: number;
+  sizeLabel?: string;
+}
+
 export interface VFSNode {
   id: string;
   name: string;
@@ -76,7 +96,7 @@ export interface VFSNode {
   embeddedImages?: string[];
   imageSrc?: string;
   mediaTrackId?: string;
-  zipEntries?: Array<{ name: string; content: string; type: VFSNodeType }>;
+  zipEntries?: VFSArchiveEntry[];
   appInstallId?: AppId;
   shortcutTargetId?: string;
   externalUrl?: string;
