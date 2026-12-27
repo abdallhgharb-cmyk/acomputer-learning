@@ -1,0 +1,85 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+export interface GharbHostInfo {
+  androidApi: number;
+  manufacturer: string;
+  model: string;
+  supportedAbis: string[];
+  primaryAbi: string;
+  supportsArm64: boolean;
+  availableBytes: number;
+  totalBytes: number;
+  engineReady: boolean;
+}
+
+export interface GharbDiskImage {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  format: 'raw';
+}
+
+interface GharbVmNativePlugin {
+  getHostInfo(): Promise<GharbHostInfo>;
+  listDiskImages(): Promise<{
+    disks: GharbDiskImage[];
+    availableBytes: number;
+  }>;
+  createDiskImage(options: {
+    name: string;
+    sizeGiB: 32 | 64;
+  }): Promise<{
+    disk: GharbDiskImage;
+    availableBytes: number;
+  }>;
+  deleteDiskImage(options: { id: string }): Promise<{ deleted: boolean }>;
+}
+
+const GharbVmNative = registerPlugin<GharbVmNativePlugin>('GharbVm');
+
+export function isGharbVmNativeAvailable(): boolean {
+  try {
+    return (
+      Capacitor.isNativePlatform() &&
+      Capacitor.getPlatform() === 'android' &&
+      Capacitor.isPluginAvailable('GharbVm')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function requireGharbVm(): void {
+  if (!isGharbVmNativeAvailable()) {
+    throw new Error('GHARB_ANDROID_PLUGIN_UNAVAILABLE');
+  }
+}
+
+export async function getGharbHostInfo(): Promise<GharbHostInfo> {
+  requireGharbVm();
+  return GharbVmNative.getHostInfo();
+}
+
+export async function listGharbDiskImages(): Promise<{
+  disks: GharbDiskImage[];
+  availableBytes: number;
+}> {
+  requireGharbVm();
+  return GharbVmNative.listDiskImages();
+}
+
+export async function createGharbDiskImage(
+  name: string,
+  sizeGiB: 32 | 64,
+): Promise<{ disk: GharbDiskImage; availableBytes: number }> {
+  requireGharbVm();
+  return GharbVmNative.createDiskImage({ name, sizeGiB });
+}
+
+export async function deleteGharbDiskImage(
+  id: string,
+): Promise<{ deleted: boolean }> {
+  requireGharbVm();
+  return GharbVmNative.deleteDiskImage({ id });
+}
