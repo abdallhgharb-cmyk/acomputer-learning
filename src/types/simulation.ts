@@ -14,7 +14,7 @@ export type WorkspaceView =
   | 'screen_focus'
   | 'pc_mirror';
 
-export type MainSection = 'home' | 'simulator' | 'curriculum';
+export type MainSection = 'home' | 'simulator' | 'curriculum' | 'gharb';
 
 export type HardwarePartId =
   | 'screen'
