@@ -188,6 +188,7 @@ const INITIAL_DESKTOP_STATE: DesktopState = {
     'browser',
     'chrome',
     'writer',
+    'spreadsheet',
     'store',
     'media',
     'games',
@@ -399,6 +400,7 @@ const APP_META: Record<AppId, { ar: string; en: string; w: number; h: number }> 
   terminal: { ar: 'موجه الأوامر', en: 'Command Prompt', w: 620, h: 390 },
   taskmgr: { ar: 'مدير المهام', en: 'Task Manager', w: 620, h: 410 },
   sysinfo: { ar: 'النظام وإدارة الأجهزة', en: 'System & Device Manager', w: 640, h: 420 },
+  spreadsheet: { ar: 'جداول البيانات', en: 'Spreadsheet', w: 760, h: 500 },
   pcmirror: { ar: 'الكمبيوتر الحقيقي', en: 'Real PC Control', w: 760, h: 470 },
 };
 
