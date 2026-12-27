@@ -7,6 +7,9 @@ export interface GharbHostInfo {
   supportedAbis: string[];
   primaryAbi: string;
   supportsArm64: boolean;
+  kvmDevicePresent: boolean;
+  kvmReadable: boolean;
+  kvmWritable: boolean;
   availableBytes: number;
   totalBytes: number;
   engineReady: boolean;
