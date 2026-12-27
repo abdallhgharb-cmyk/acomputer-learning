@@ -259,19 +259,8 @@ export const GharbVmPanel: React.FC = () => {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {[32, 64].map((size) => (
-            <button
-              key={size}
-              type="button"
-              disabled={!nativeAvailable || loading || busy !== null}
-              onClick={() => void handleCreateDisk(size as 32 | 64)}
-              className="min-h-14 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Plus className="w-4 h-4" />
-              {busy === `create-${size}` ? 'جارٍ الإنشاء...' : `إنشاء قرص فارغ ${size} GB`}
-            </button>
-          ))}
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 leading-6">
+          إنشاء الأقراص الداخلية متوقف مؤقتاً حتى لا نستهلك مساحة الهاتف. سنفعّل إنشاء قرص افتراضي على USB/SSD بعد دمج محرك المحاكاة ودعم الوصول العشوائي الآمن للملف.
         </div>
 
         {notice && <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-start gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />{notice}</div>}
