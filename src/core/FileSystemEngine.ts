@@ -1,4 +1,4 @@
-import { VFSNode, VFSNodeType } from '../types/simulation';
+import { VFSArchiveEntry, VFSNode, VFSNodeType } from '../types/simulation';
 
 export const ROOT_IDS = {
   THIS_PC: 'folder_this_pc',
@@ -217,8 +217,15 @@ export function createNode(
     tableData?: string[][];
     embeddedImages?: string[];
     imageSrc?: string;
-    zipEntries?: Array<{ name: string; content: string; type: VFSNodeType }>;
+    zipEntries?: VFSArchiveEntry[];
     shortcutTargetId?: string;
+    mediaTrackId?: string;
+    appInstallId?: VFSNode['appInstallId'];
+    externalUrl?: string;
+    hostDrive?: VFSNode['hostDrive'];
+    hostPath?: string[];
+    mimeType?: string;
+    fileSizeBytes?: number;
   },
 ): { vfs: Record<string, VFSNode>; node: VFSNode } {
   const siblings = getChildren(vfs, params.parentId);
@@ -249,6 +256,13 @@ export function createNode(
     imageSrc: params.imageSrc,
     zipEntries: params.zipEntries,
     shortcutTargetId: params.shortcutTargetId,
+    mediaTrackId: params.mediaTrackId,
+    appInstallId: params.appInstallId,
+    externalUrl: params.externalUrl,
+    hostDrive: params.hostDrive,
+    hostPath: params.hostPath,
+    mimeType: params.mimeType,
+    fileSizeBytes: params.fileSizeBytes,
     sizeLabel: params.type === 'folder' ? '—' : `${sizeKb} KB`,
     createdAt: now,
     updatedAt: now,
@@ -298,6 +312,14 @@ export function copyNodesToFolder(
       embeddedImages: source.embeddedImages,
       imageSrc: source.imageSrc,
       zipEntries: source.zipEntries,
+      shortcutTargetId: source.shortcutTargetId,
+      mediaTrackId: source.mediaTrackId,
+      appInstallId: source.appInstallId,
+      externalUrl: source.externalUrl,
+      hostDrive: source.hostDrive,
+      hostPath: source.hostPath,
+      mimeType: source.mimeType,
+      fileSizeBytes: source.fileSizeBytes,
     });
     nextVfs = updated;
     if (source.type === 'folder') {
