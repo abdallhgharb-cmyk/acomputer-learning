@@ -183,7 +183,7 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
       );
       if (
         activeWin &&
-        ['explorer', 'recycle', 'writer', 'codepad'].includes(activeWin.appId)
+        ['explorer', 'recycle', 'writer', 'codepad', 'spreadsheet'].includes(activeWin.appId)
       ) {
         return;
       }
@@ -1210,7 +1210,11 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      handleOpenVfsNode(node);
+                      if (node.appInstallId) {
+                        openApp(node.appInstallId, { adminMode: true });
+                      } else {
+                        handleOpenVfsNode(node);
+                      }
                       showToast(
                         language === 'ar'
                           ? `تم تشغيل ${node.name} بصلاحيات المسؤول.`
