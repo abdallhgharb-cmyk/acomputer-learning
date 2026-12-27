@@ -135,12 +135,12 @@ export const VirtualKeyboard: React.FC = () => {
       }
 
       if (bootPhase === 'desktop') {
-        if ((e.metaKey || e.altKey) && lower === 'e') {
+        if (e.metaKey && lower === 'e') {
           e.preventDefault();
           openApp('explorer', { folderId: 'folder_this_pc' });
           return;
         }
-        if ((e.metaKey || e.altKey) && lower === 'i') {
+        if (e.metaKey && lower === 'i') {
           e.preventDefault();
           openApp('settings');
           return;
@@ -155,12 +155,12 @@ export const VirtualKeyboard: React.FC = () => {
           toggleTaskView();
           return;
         }
-        if ((e.metaKey || e.altKey) && lower === 'd') {
+        if (e.metaKey && lower === 'd') {
           e.preventDefault();
           minimizeAllWindows();
           return;
         }
-        if ((e.metaKey || e.altKey) && lower === 'r') {
+        if (e.metaKey && lower === 'r') {
           e.preventDefault();
           triggerShortcutAction('run');
           return;
