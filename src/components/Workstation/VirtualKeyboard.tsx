@@ -319,7 +319,7 @@ export const VirtualKeyboard: React.FC = () => {
         key={k.id}
         type="button"
         onClick={() => handleKeyPress(k)}
-        className={`${k.width || 'flex-1'} h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold flex flex-col items-center justify-center select-none transition-transform active:scale-95 ${
+        className={`${k.width || 'flex-1'} h-10 sm:h-12 rounded-lg border text-sm sm:text-base font-extrabold flex flex-col items-center justify-center select-none transition-colors touch-manipulation ${
           isModifierActive || isPressed
             ? 'bg-sky-600 border-sky-300 text-white shadow'
             : k.special
@@ -344,7 +344,7 @@ export const VirtualKeyboard: React.FC = () => {
   return (
     <div
       dir="ltr"
-      className="w-full min-w-0 bg-[#111722] border border-slate-700/80 rounded-xl p-2 sm:p-3 space-y-2.5 select-none"
+      className="w-full min-w-0 bg-[#111722] border border-slate-700/80 rounded-xl p-2 sm:p-3 space-y-2 select-none [backface-visibility:hidden]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1 text-xs text-slate-300">
         <span className="font-medium">
@@ -409,14 +409,14 @@ export const VirtualKeyboard: React.FC = () => {
             <button
               type="button"
               onClick={() => setFnActive((v) => !v)}
-              className={fnActive ? "flex-1 h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold bg-sky-600 border-sky-300 text-white" : "flex-1 h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold bg-slate-800 border-slate-600 text-slate-100"}
+              className={fnActive ? "flex-1 h-10 sm:h-12 rounded-lg border text-sm sm:text-base font-extrabold bg-sky-600 border-sky-300 text-white" : "flex-1 h-10 sm:h-12 rounded-lg border text-sm sm:text-base font-extrabold bg-slate-800 border-slate-600 text-slate-100"}
             >
               Fn
             </button>
             <button
               type="button"
               onClick={() => toggleModifier('ctrl')}
-              className={`flex-[1.1] h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold ${
+              className={`flex-[1.1] h-10 sm:h-12 rounded-lg border text-sm sm:text-base font-extrabold ${
                 activeModifiers.ctrl
                   ? 'bg-sky-600 border-sky-300 text-white'
                   : 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700'
