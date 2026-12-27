@@ -9,14 +9,19 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Usb,
 } from 'lucide-react';
 import {
+  chooseGharbExternalDrive,
   createGharbDiskImage,
   deleteGharbDiskImage,
+  getGharbExternalDriveStatus,
   getGharbHostInfo,
   isGharbVmNativeAvailable,
+  forgetGharbExternalDrive,
   listGharbDiskImages,
   type GharbDiskImage,
+  type GharbExternalDriveStatus,
   type GharbHostInfo,
 } from '../../core/GharbVmBridge';
 
@@ -36,6 +41,7 @@ export const GharbVmPanel: React.FC = () => {
   const nativeAvailable = isGharbVmNativeAvailable();
   const [host, setHost] = useState<GharbHostInfo | null>(null);
   const [disks, setDisks] = useState<GharbDiskImage[]>([]);
+  const [externalDrive, setExternalDrive] = useState<GharbExternalDriveStatus | null>(null);
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -55,9 +61,11 @@ export const GharbVmPanel: React.FC = () => {
       const [hostInfo, diskState] = await Promise.all([
         getGharbHostInfo(),
         listGharbDiskImages(),
+        getGharbExternalDriveStatus(),
       ]);
       setHost(hostInfo);
       setDisks(diskState.disks);
+      setExternalDrive(externalState);
       setAvailableBytes(diskState.availableBytes);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر قراءة حالة GHARB.');
@@ -69,6 +77,38 @@ export const GharbVmPanel: React.FC = () => {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const handleChooseExternalDrive = async () => {
+    setBusy('external-drive');
+    setNotice(null);
+    setError(null);
+    try {
+      const result = await chooseGharbExternalDrive();
+      if (result.selected) {
+        setExternalDrive(result);
+        setNotice(`تم حفظ صلاحية الوصول إلى ${result.displayName} لاستخدامها في مرحلة ربط القرص الافتراضي.`);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر اختيار وحدة USB.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleForgetExternalDrive = async () => {
+    setBusy('forget-external-drive');
+    setNotice(null);
+    setError(null);
+    try {
+      await forgetGharbExternalDrive();
+      setExternalDrive({ selected: false, displayName: '', writable: false });
+      setNotice('تم إلغاء صلاحية الوصول إلى وحدة التخزين الخارجية.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر إلغاء وحدة التخزين.');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const handleCreateDisk = async (sizeGiB: 32 | 64) => {
     setBusy(`create-${sizeGiB}`);
@@ -177,6 +217,36 @@ export const GharbVmPanel: React.FC = () => {
           </div>
         </section>
       )}
+
+
+      <section className="rounded-2xl border border-sky-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-sky-50 flex items-center justify-center"><Usb className="w-6 h-6 text-sky-700" /></div>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">تخزين Windows على USB / SSD</h2>
+            <p className="text-sm text-slate-500 mt-1">اختر مجلد وحدة التخزين الخارجية واحفظ صلاحية الوصول إليه.</p>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+          {externalDrive?.selected ? (
+            <div className="space-y-1">
+              <div className="font-bold text-slate-900">{externalDrive.displayName || 'وحدة تخزين خارجية'}</div>
+              <div className={externalDrive.writable ? 'text-emerald-700' : 'text-amber-700'}>{externalDrive.writable ? 'تم حفظ صلاحية القراءة والكتابة' : 'الوحدة محددة لكن صلاحية الكتابة غير متاحة'}</div>
+            </div>
+          ) : (
+            <div className="text-slate-600">لم يتم اختيار USB أو SSD بعد. صِل الوحدة عبر OTG ثم اختر مجلدها.</div>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!nativeAvailable || busy !== null} onClick={() => void handleChooseExternalDrive()} className="px-4 py-3 rounded-xl bg-sky-700 text-white font-bold text-sm flex items-center gap-2 disabled:opacity-40">
+            <Usb className="w-4 h-4" /> {busy === 'external-drive' ? 'جارٍ فتح منتقي الملفات...' : 'اختيار USB / SSD'}
+          </button>
+          {externalDrive?.selected && (
+            <button type="button" disabled={busy !== null} onClick={() => void handleForgetExternalDrive()} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm disabled:opacity-40">إلغاء الاختيار</button>
+          )}
+        </div>
+        <p className="text-xs text-slate-500 leading-5">هذه الخطوة تحفظ إذن Android الدائم للمجلد فقط. لم نربط محرك QEMU بالوحدة بعد، ولن يتم إنشاء قرص Windows أو نسخ ISO في هذه المرحلة.</p>
+      </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
