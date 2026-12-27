@@ -138,6 +138,14 @@ describe('FileSystemEngine', () => {
         n.name.includes('_Extracted'),
       ),
     ).toBe(true);
+
+    vfs = deleteNodesToRecycleBin(vfs, [folder.id]);
+    expect(vfs[folder.id].parentId).toBe(ROOT_IDS.RECYCLE);
+
+    vfs = restoreNodesFromRecycleBin(vfs, [folder.id]);
+    expect(vfs[folder.id].parentId).toBe(ROOT_IDS.DOCUMENTS);
+  });
+
   it('preserves spreadsheet contents and nested folders through ZIP extraction', () => {
     let vfs = createInitialVFS();
     const folderResult = createNode(vfs, {
@@ -146,6 +154,7 @@ describe('FileSystemEngine', () => {
       type: 'folder',
     });
     vfs = folderResult.vfs;
+
     const sheetResult = createNode(vfs, {
       name: 'Scores.xlsx',
       parentId: folderResult.node.id,
@@ -159,18 +168,28 @@ describe('FileSystemEngine', () => {
     });
     vfs = sheetResult.vfs;
 
-    const compressed = compressNodesToZip(vfs, [folderResult.node.id], ROOT_IDS.DOCUMENTS);
+    const compressed = compressNodesToZip(
+      vfs,
+      [folderResult.node.id],
+      ROOT_IDS.DOCUMENTS,
+    );
     vfs = compressed.vfs;
     expect(compressed.zipNode?.zipEntries).toHaveLength(2);
 
     vfs = extractZipNode(vfs, compressed.zipNode!.id);
-    const extractedRoot = getChildren(vfs, ROOT_IDS.DOCUMENTS).find((n) =>
-      n.name === 'CourseFiles_Extracted',
+    const extractedRoot = getChildren(vfs, ROOT_IDS.DOCUMENTS).find(
+      (n) => n.name === 'CourseFiles_Extracted',
     );
     expect(extractedRoot).toBeDefined();
-    const restoredFolder = getChildren(vfs, extractedRoot!.id).find((n) => n.name === 'CourseFiles');
+
+    const restoredFolder = getChildren(vfs, extractedRoot!.id).find(
+      (n) => n.name === 'CourseFiles',
+    );
     expect(restoredFolder?.type).toBe('folder');
-    const restoredSheet = getChildren(vfs, restoredFolder!.id).find((n) => n.name === 'Scores.xlsx');
+
+    const restoredSheet = getChildren(vfs, restoredFolder!.id).find(
+      (n) => n.name === 'Scores.xlsx',
+    );
     expect(restoredSheet?.type).toBe('spreadsheet');
     expect(restoredSheet?.tableData).toEqual([
       ['Student', 'Score'],
@@ -190,19 +209,11 @@ describe('FileSystemEngine', () => {
     vfs = shortcut.vfs;
 
     vfs = copyNodesToFolder(vfs, [shortcut.node.id], ROOT_IDS.DESKTOP);
-    const copied = getChildren(vfs, ROOT_IDS.DESKTOP).find((n) =>
-      n.name === 'Spreadsheet Shortcut.lnk',
+    const copied = getChildren(vfs, ROOT_IDS.DESKTOP).find(
+      (n) => n.name === 'Spreadsheet Shortcut.lnk',
     );
     expect(copied?.type).toBe('shortcut');
     expect(copied?.appInstallId).toBe('spreadsheet');
-  });
-
-
-    vfs = deleteNodesToRecycleBin(vfs, [folder.id]);
-    expect(vfs[folder.id].parentId).toBe(ROOT_IDS.RECYCLE);
-
-    vfs = restoreNodesFromRecycleBin(vfs, [folder.id]);
-    expect(vfs[folder.id].parentId).toBe(ROOT_IDS.DOCUMENTS);
   });
 });
 
