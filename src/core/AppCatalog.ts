@@ -49,6 +49,18 @@ export const STORE_APP_CATALOG: StoreAppCatalogItem[] = [
     latestVersion: '2.0',
     sizeMb: 24,
   },
+  {
+    id: 'spreadsheet',
+    nameAr: 'جداول البيانات',
+    nameEn: 'Spreadsheet',
+    categoryAr: 'أعمال مكتبية',
+    categoryEn: 'Office & Productivity',
+    descAr: 'تطبيق تدريبي شبيه بـ Excel لإدخال البيانات وإنشاء الجداول والحساب بالصيغ مثل SUM وAVERAGE.',
+    descEn: 'Excel-style training for entering data, building tables, and calculating with SUM and AVERAGE formulas.',
+    version: '1.0',
+    latestVersion: '1.0',
+    sizeMb: 26,
+  },
 ];
 
 export interface SimulatedWebPage {
