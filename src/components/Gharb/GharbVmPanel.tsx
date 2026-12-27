@@ -173,6 +173,7 @@ export const GharbVmPanel: React.FC = () => {
             <div className="bg-slate-50 rounded-xl p-3"><div className="text-xs text-slate-500">الجهاز</div><div className="font-semibold mt-1">{host.manufacturer} {host.model}</div></div>
             <div className="bg-slate-50 rounded-xl p-3"><div className="text-xs text-slate-500">إصدار Android API</div><div className="font-semibold mt-1">{host.androidApi}</div></div>
             <div className="bg-slate-50 rounded-xl p-3 col-span-2"><div className="text-xs text-slate-500">المعماريات المدعومة</div><div className="font-semibold mt-1 break-all" dir="ltr">{host.supportedAbis.join(', ') || 'Unknown'}</div></div>
+            <div className="bg-slate-50 rounded-xl p-3 col-span-2"><div className="text-xs text-slate-500">واجهة KVM في Android</div><div className="font-semibold mt-1">{host.kvmDevicePresent ? (host.kvmReadable && host.kvmWritable ? 'الجهاز ظاهر ويمكن الوصول إليه' : 'الجهاز موجود لكن الوصول مقيد') : 'غير ظاهرة للتطبيق'}</div><p className="text-xs text-slate-500 mt-1 leading-5">حتى عند توفر KVM، لا يسرّع ذلك ضيف x86-64 على معالج ARM؛ يفيد أساساً مع ضيف ARM64.</p></div>
           </div>
         </section>
       )}
