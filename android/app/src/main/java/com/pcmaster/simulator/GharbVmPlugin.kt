@@ -43,6 +43,7 @@ class GharbVmPlugin : Plugin() {
     fun getHostInfo(call: PluginCall) {
         val base = context.filesDir
         val abis = Build.SUPPORTED_ABIS?.toList() ?: emptyList()
+        val kvmDevice = File("/dev/kvm")
         val abiArray = JSArray()
         abis.forEach { abiArray.put(it) }
         call.resolve(JSObject().apply {
@@ -52,6 +53,9 @@ class GharbVmPlugin : Plugin() {
             put("supportedAbis", abiArray)
             put("primaryAbi", abis.firstOrNull() ?: "unknown")
             put("supportsArm64", abis.contains("arm64-v8a"))
+            put("kvmDevicePresent", kvmDevice.exists())
+            put("kvmReadable", kvmDevice.canRead())
+            put("kvmWritable", kvmDevice.canWrite())
             put("availableBytes", base.usableSpace)
             put("totalBytes", base.totalSpace)
             // Intentionally false until a real guest CPU + machine model exists.
