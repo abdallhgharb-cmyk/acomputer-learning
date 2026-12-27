@@ -86,6 +86,17 @@ const ROW_4: KeyDef[] = [
 export const VirtualKeyboard: React.FC = () => {
   const language = useSimulatorStore((s) => s.language);
   const keyboardLang = useSimulatorStore((s) => s.hardware.keyboardLang);
+  const brightness = useSimulatorStore((s) => s.hardware.screenBrightness ?? 100);
+  const volume = useSimulatorStore((s) => s.hardware.volume);
+  const isMuted = useSimulatorStore((s) => s.hardware.isMuted);
+  const wifiConnected = useSimulatorStore((s) => s.desktop.wifiConnected);
+  const setScreenBrightness = useSimulatorStore((s) => s.setScreenBrightness);
+  const setVolume = useSimulatorStore((s) => s.setVolume);
+  const toggleMute = useSimulatorStore((s) => s.toggleMute);
+  const toggleWifi = useSimulatorStore((s) => s.toggleWifi);
+  const openApp = useSimulatorStore((s) => s.openApp);
+  const toggleTaskView = useSimulatorStore((s) => s.toggleTaskView);
+  const minimizeAllWindows = useSimulatorStore((s) => s.minimizeAllWindows);
   const activeModifiers = useSimulatorStore((s) => s.activeVirtualModifiers);
   const toggleModifier = useSimulatorStore((s) => s.toggleModifier);
   const toggleKeyboardLang = useSimulatorStore((s) => s.toggleKeyboardLang);
@@ -97,6 +108,7 @@ export const VirtualKeyboard: React.FC = () => {
   const biosOpen = useSimulatorStore((s) => s.boot.biosSetupOpen);
 
   const [pressedHostKey, setPressedHostKey] = useState<string | null>(null);
+  const [fnActive, setFnActive] = useState(false);
 
   // Listen to real physical keyboard events too
   useEffect(() => {
@@ -123,6 +135,31 @@ export const VirtualKeyboard: React.FC = () => {
       }
 
       if (bootPhase === 'desktop') {
+        if ((e.metaKey || e.altKey) && lower === 'e') {
+          e.preventDefault();
+          openApp('explorer', { folderId: 'folder_this_pc' });
+          return;
+        }
+        if ((e.metaKey || e.altKey) && lower === 'i') {
+          e.preventDefault();
+          openApp('settings');
+          return;
+        }
+        if (e.ctrlKey && e.shiftKey && lower === 'escape') {
+          e.preventDefault();
+          openApp('taskmgr');
+          return;
+        }
+        if (e.altKey && e.key === 'Tab') {
+          e.preventDefault();
+          toggleTaskView();
+          return;
+        }
+        if ((e.metaKey || e.altKey) && lower === 'd') {
+          e.preventDefault();
+          minimizeAllWindows();
+          return;
+        }
         if ((e.metaKey || e.altKey) && lower === 'r') {
           e.preventDefault();
           triggerShortcutAction('run');
@@ -209,9 +246,43 @@ export const VirtualKeyboard: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [biosOpen, bootPhase, enterBiosSetup, exitBiosSetup, triggerShortcutAction, triggerVirtualKey]);
+  }, [biosOpen, bootPhase, enterBiosSetup, exitBiosSetup, minimizeAllWindows, openApp, toggleTaskView, triggerShortcutAction, triggerVirtualKey]);
+
+  const handleFunctionKey = (key: string) => {
+    if (!fnActive || !/^F([1-9]|1[0-2])$/.test(key)) {
+      triggerVirtualKey(key);
+      return;
+    }
+    switch (key) {
+      case 'F5':
+        toggleWifi();
+        break;
+      case 'F6':
+        setScreenBrightness(Math.max(5, brightness - 10));
+        break;
+      case 'F7':
+        setScreenBrightness(Math.min(100, brightness + 10));
+        break;
+      case 'F10':
+        toggleMute();
+        break;
+      case 'F11':
+        setVolume(Math.max(0, volume - 10));
+        break;
+      case 'F12':
+        setVolume(Math.min(100, volume + 10));
+        break;
+      default:
+        triggerVirtualKey(key);
+    }
+    setFnActive(false);
+  };
 
   const handleKeyPress = (k: KeyDef) => {
+    if (/^F([1-9]|1[0-2])$/.test(k.id)) {
+      handleFunctionKey(k.id);
+      return;
+    }
     if (k.id === 'Shift') {
       toggleModifier('shift');
       return;
@@ -243,7 +314,7 @@ export const VirtualKeyboard: React.FC = () => {
         key={k.id}
         type="button"
         onClick={() => handleKeyPress(k)}
-        className={`${k.width || 'flex-1'} h-10 sm:h-12 rounded-lg border text-xs sm:text-sm font-bold flex flex-col items-center justify-center select-none transition-transform active:scale-95 ${
+        className={`${k.width || 'flex-1'} h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold flex flex-col items-center justify-center select-none transition-transform active:scale-95 ${
           isModifierActive || isPressed
             ? 'bg-sky-600 border-sky-300 text-white shadow'
             : k.special
@@ -268,7 +339,7 @@ export const VirtualKeyboard: React.FC = () => {
   return (
     <div
       dir="ltr"
-      className="w-full bg-[#111722] border border-slate-700/80 rounded-xl p-2.5 sm:p-3.5 space-y-2 select-none"
+      className="w-full min-w-0 bg-[#111722] border border-slate-700/80 rounded-xl p-2 sm:p-3 space-y-2.5 select-none"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1 text-xs text-slate-300">
         <span className="font-medium">
@@ -310,10 +381,19 @@ export const VirtualKeyboard: React.FC = () => {
         </div>
       </div>
 
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-[11px] sm:text-xs">
+        <button type="button" onClick={() => setScreenBrightness(Math.max(5, brightness - 10))} className="min-h-10 rounded-lg border border-slate-600 bg-slate-800 text-white font-bold">سطوع −</button>
+        <button type="button" onClick={() => setScreenBrightness(Math.min(100, brightness + 10))} className="min-h-10 rounded-lg border border-slate-600 bg-slate-800 text-white font-bold">سطوع +</button>
+        <button type="button" onClick={() => setVolume(Math.max(0, volume - 10))} className="min-h-10 rounded-lg border border-slate-600 bg-slate-800 text-white font-bold">الصوت −</button>
+        <button type="button" onClick={() => setVolume(Math.min(100, volume + 10))} className="min-h-10 rounded-lg border border-slate-600 bg-slate-800 text-white font-bold">الصوت +</button>
+        <button type="button" onClick={toggleMute} className="min-h-10 rounded-lg border border-slate-600 bg-slate-800 text-white font-bold">{isMuted ? 'إلغاء الكتم' : 'كتم الصوت'}</button>
+        <button type="button" onClick={toggleWifi} className="min-h-10 rounded-lg border border-sky-500/70 bg-sky-950 text-sky-100 font-bold">{wifiConnected ? 'Wi-Fi تشغيل' : 'Wi-Fi إيقاف'}</button>
+      </div>
+
       <div className="overflow-x-auto os-scroll pb-1">
-        <div className="min-w-[460px] sm:min-w-0 space-y-1.5 sm:space-y-2">
+        <div className="w-full min-w-0 space-y-1.5 sm:space-y-2">
           {/* Function Keys Row */}
-          <div className="flex gap-1 sm:gap-1.5">{FN_ROW.map(renderKey)}</div>
+          <div className="overflow-x-auto os-scroll"><div className="flex gap-1 min-w-[560px]">{FN_ROW.map(renderKey)}</div></div>
           <div className="flex gap-1 sm:gap-1.5">{ROW_1.map(renderKey)}</div>
           <div className="flex gap-1 sm:gap-1.5">{ROW_2.map(renderKey)}</div>
           <div className="flex gap-1 sm:gap-1.5">{ROW_3.map(renderKey)}</div>
@@ -323,8 +403,15 @@ export const VirtualKeyboard: React.FC = () => {
           <div className="flex gap-1 sm:gap-1.5">
             <button
               type="button"
+              onClick={() => setFnActive((v) => !v)}
+              className={fnActive ? "flex-1 h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold bg-sky-600 border-sky-300 text-white" : "flex-1 h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold bg-slate-800 border-slate-600 text-slate-100"}
+            >
+              Fn
+            </button>
+            <button
+              type="button"
               onClick={() => toggleModifier('ctrl')}
-              className={`flex-[1.1] h-10 sm:h-12 rounded-lg border text-xs sm:text-sm font-bold ${
+              className={`flex-[1.1] h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold ${
                 activeModifiers.ctrl
                   ? 'bg-sky-600 border-sky-300 text-white'
                   : 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700'
@@ -343,7 +430,7 @@ export const VirtualKeyboard: React.FC = () => {
             <button
               type="button"
               onClick={() => toggleModifier('alt')}
-              className={`flex-1 h-10 sm:h-12 rounded-lg border text-xs sm:text-sm font-bold ${
+              className={`flex-1 h-12 sm:h-14 rounded-lg border text-sm sm:text-base font-extrabold ${
                 activeModifiers.alt
                   ? 'bg-sky-600 border-sky-300 text-white'
                   : 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700'
