@@ -226,6 +226,7 @@ export function createNode(
     hostPath?: string[];
     mimeType?: string;
     fileSizeBytes?: number;
+    sizeLabel?: string;
   },
 ): { vfs: Record<string, VFSNode>; node: VFSNode } {
   const siblings = getChildren(vfs, params.parentId);
@@ -263,7 +264,8 @@ export function createNode(
     hostPath: params.hostPath,
     mimeType: params.mimeType,
     fileSizeBytes: params.fileSizeBytes,
-    sizeLabel: params.type === 'folder' ? '—' : `${sizeKb} KB`,
+    sizeLabel:
+      params.type === 'folder' ? '—' : params.sizeLabel || `${sizeKb} KB`,
     createdAt: now,
     updatedAt: now,
   };
@@ -320,6 +322,7 @@ export function copyNodesToFolder(
       hostPath: source.hostPath,
       mimeType: source.mimeType,
       fileSizeBytes: source.fileSizeBytes,
+      sizeLabel: source.sizeLabel,
     });
     nextVfs = updated;
     if (source.type === 'folder') {
@@ -416,14 +419,44 @@ export function compressNodesToZip(
   nodeIds: string[],
   targetFolderId: string,
 ): { vfs: Record<string, VFSNode>; zipNode: VFSNode | null } {
-  const targets = nodeIds.map((id) => vfs[id]).filter((n): n is VFSNode => Boolean(n && !n.isSystem));
+  const targets = nodeIds
+    .map((id) => vfs[id])
+    .filter((n): n is VFSNode => Boolean(n && !n.isSystem));
   if (targets.length === 0) return { vfs, zipNode: null };
-  const baseName = targets.length === 1 ? targets[0].name.replace(/\.[^.]+$/, '') : 'Archive';
-  const entries = targets.map((t) => ({
-    name: t.name,
-    content: t.content || `Compressed item (${t.type})`,
-    type: t.type,
-  }));
+
+  const entries: VFSArchiveEntry[] = [];
+  const collect = (node: VFSNode, parentPath: string[]) => {
+    entries.push({
+      name: node.name,
+      type: node.type,
+      path: [...parentPath],
+      content: node.content,
+      richHtml: node.richHtml,
+      tableData: node.tableData,
+      embeddedImages: node.embeddedImages,
+      imageSrc: node.imageSrc,
+      mediaTrackId: node.mediaTrackId,
+      appInstallId: node.appInstallId,
+      shortcutTargetId: node.shortcutTargetId,
+      externalUrl: node.externalUrl,
+      hostDrive: node.hostDrive,
+      hostPath: node.hostPath,
+      mimeType: node.mimeType,
+      fileSizeBytes: node.fileSizeBytes,
+      sizeLabel: node.sizeLabel,
+    });
+    if (node.type === 'folder') {
+      for (const child of getChildren(vfs, node.id)) {
+        collect(child, [...parentPath, node.name]);
+      }
+    }
+  };
+
+  for (const target of targets) collect(target, []);
+  const baseName =
+    targets.length === 1
+      ? targets[0].name.replace(/\.[^.]+$/, '')
+      : 'Archive';
   const { vfs: nextVfs, node } = createNode(vfs, {
     name: `${baseName}.zip`,
     parentId: targetFolderId,
@@ -440,24 +473,68 @@ export function extractZipNode(
 ): Record<string, VFSNode> {
   const zipNode = vfs[zipNodeId];
   if (!zipNode || zipNode.type !== 'zip' || !zipNode.parentId) return vfs;
+
   const folderName = zipNode.name.replace(/\.zip$/i, '') + '_Extracted';
-  const { vfs: withFolder, node: folder } = createNode(vfs, {
+  const { vfs: withFolder, node: extractionFolder } = createNode(vfs, {
     name: folderName,
     parentId: zipNode.parentId,
     type: 'folder',
   });
   let nextVfs = withFolder;
-  const entries = zipNode.zipEntries || [
-    { name: 'extracted_file.txt', content: 'Extracted content', type: 'text' as VFSNodeType },
+  const folderIds = new Map<string, string>([['', extractionFolder.id]]);
+  const ensureParentFolder = (segments: string[]): string => {
+    let parentId = extractionFolder.id;
+    let key = '';
+    for (const segment of segments) {
+      key = key ? `${key}/${segment}` : segment;
+      const existingId = folderIds.get(key);
+      if (existingId && nextVfs[existingId]) {
+        parentId = existingId;
+        continue;
+      }
+      const created = createNode(nextVfs, {
+        name: segment,
+        parentId,
+        type: 'folder',
+      });
+      nextVfs = created.vfs;
+      folderIds.set(key, created.node.id);
+      parentId = created.node.id;
+    }
+    return parentId;
+  };
+
+  const entries: VFSArchiveEntry[] = zipNode.zipEntries || [
+    { name: 'extracted_file.txt', content: 'Extracted content', type: 'text', path: [] },
   ];
+
   for (const entry of entries) {
-    const res = createNode(nextVfs, {
+    const parentId = ensureParentFolder(entry.path || []);
+    const created = createNode(nextVfs, {
       name: entry.name,
-      parentId: folder.id,
-      type: entry.type === 'folder' ? 'folder' : entry.type,
+      parentId,
+      type: entry.type,
       content: entry.content,
+      richHtml: entry.richHtml,
+      tableData: entry.tableData,
+      embeddedImages: entry.embeddedImages,
+      imageSrc: entry.imageSrc,
+      zipEntries: undefined,
+      shortcutTargetId: entry.shortcutTargetId,
+      mediaTrackId: entry.mediaTrackId,
+      appInstallId: entry.appInstallId,
+      externalUrl: entry.externalUrl,
+      hostDrive: entry.hostDrive,
+      hostPath: entry.hostPath,
+      mimeType: entry.mimeType,
+      fileSizeBytes: entry.fileSizeBytes,
+      sizeLabel: entry.sizeLabel,
     });
-    nextVfs = res.vfs;
+    nextVfs = created.vfs;
+    if (entry.type === 'folder') {
+      const folderKey = [...(entry.path || []), entry.name].join('/');
+      folderIds.set(folderKey, created.node.id);
+    }
   }
   return nextVfs;
 }
