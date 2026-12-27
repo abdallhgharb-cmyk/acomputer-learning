@@ -15,6 +15,14 @@ export interface GharbHostInfo {
   engineReady: boolean;
 }
 
+export interface GharbExternalDriveStatus {
+  selected: boolean;
+  displayName: string;
+  writable: boolean;
+  readable?: boolean;
+  treeId?: string;
+}
+
 export interface GharbDiskImage {
   id: string;
   name: string;
@@ -25,6 +33,9 @@ export interface GharbDiskImage {
 
 interface GharbVmNativePlugin {
   getHostInfo(): Promise<GharbHostInfo>;
+  chooseExternalDrive(): Promise<GharbExternalDriveStatus>;
+  getExternalDriveStatus(): Promise<GharbExternalDriveStatus>;
+  forgetExternalDrive(): Promise<{ forgotten: boolean }>;
   listDiskImages(): Promise<{
     disks: GharbDiskImage[];
     availableBytes: number;
@@ -85,4 +96,19 @@ export async function deleteGharbDiskImage(
 ): Promise<{ deleted: boolean }> {
   requireGharbVm();
   return GharbVmNative.deleteDiskImage({ id });
+}
+
+export async function chooseGharbExternalDrive(): Promise<GharbExternalDriveStatus> {
+  requireGharbVm();
+  return GharbVmNative.chooseExternalDrive();
+}
+
+export async function getGharbExternalDriveStatus(): Promise<GharbExternalDriveStatus> {
+  requireGharbVm();
+  return GharbVmNative.getExternalDriveStatus();
+}
+
+export async function forgetGharbExternalDrive(): Promise<{ forgotten: boolean }> {
+  requireGharbVm();
+  return GharbVmNative.forgetExternalDrive();
 }
