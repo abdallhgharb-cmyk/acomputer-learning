@@ -472,6 +472,12 @@ export function dispatchVirtualRightClick() {
   if (!target) return;
 
   target.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, clientX, clientY,
+      button: 2, buttons: 2, pointerId: 2, pointerType: 'mouse',
+    }),
+  );
+  target.dispatchEvent(
     new MouseEvent('mousedown', {
       bubbles: true,
       cancelable: true,
@@ -479,6 +485,12 @@ export function dispatchVirtualRightClick() {
       clientY,
       button: 2,
       buttons: 2,
+    }),
+  );
+  target.dispatchEvent(
+    new PointerEvent('pointerup', {
+      bubbles: true, cancelable: true, clientX, clientY,
+      button: 2, buttons: 0, pointerId: 2, pointerType: 'mouse',
     }),
   );
   target.dispatchEvent(
