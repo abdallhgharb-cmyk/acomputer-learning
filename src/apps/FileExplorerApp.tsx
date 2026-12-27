@@ -666,6 +666,10 @@ export const FileExplorerApp: React.FC<FileExplorerAppProps> = ({
       extractVfsZip(node.id);
       return;
     }
+    if (node.type === 'spreadsheet') {
+      openApp('spreadsheet', { fileId: node.id });
+      return;
+    }
     if (node.type === 'document' || node.type === 'text') {
       openApp('writer', { fileId: node.id });
       return;
