@@ -12,6 +12,7 @@ import {
   Edit3,
   Eye,
   FileText,
+  FileSpreadsheet,
   Folder,
   FolderOpen,
   Gamepad2,
@@ -721,6 +722,8 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
               >
                 {node.type === 'folder' ? (
                   <Folder className="w-5 h-5 text-amber-300" />
+                ) : node.type === 'spreadsheet' ? (
+                  <FileSpreadsheet className="w-5 h-5 text-emerald-300" />
                 ) : node.type === 'zip' ? (
                   <Archive className="w-5 h-5 text-amber-400" />
                 ) : node.externalUrl ? (
