@@ -150,7 +150,7 @@ export const SpreadsheetApp: React.FC<SpreadsheetAppProps> = ({ initialFileId })
       const detail = (event as CustomEvent<{ action?: string }>).detail;
       if (detail?.action === 'save') saveWorkbook();
       if (detail?.action === 'selectAll') {
-        const target = document.querySelector('[data-spreadsheet-active="true"] input') as HTMLInputElement | null;
+        const target = document.querySelector('input[data-spreadsheet-active="true"]') as HTMLInputElement | null;
         target?.select();
       }
     };
