@@ -20,16 +20,20 @@ This document tracks the first integration slice of GHARB into PC MASTER / Learn
    - Check free space and keep a 2 GiB reserve before creation.
 4. TypeScript bridge and an app screen for device status and disk management.
 5. Explicit UI status: `engineReady=false`. No fake Windows boot control is exposed.
+6. Android Storage Access Framework flow to select a USB/SSD folder, persist its read/write permission, display its status, and release the permission when the user disconnects it.
+7. TypeScript bridge and GHARB UI for external-drive selection.
 
 ## Important limitation
 
 A RAW disk image is only a storage container. It is not a bootable Windows installation by itself. This branch does **not** contain a guest CPU emulator, UEFI firmware, virtual chipset, interrupt controller, display adapter, block-device driver, network adapter, or Windows ISO installer flow. Windows cannot boot yet.
 
-The next engineering milestone is to choose and implement the guest CPU/machine architecture for ARM64 Android, then add UEFI and the minimum virtual devices. For the Redmi 14C, x86-64 Windows would require software instruction translation unless a suitable hardware virtualization path is proven on the device. Performance must be measured on the actual phone.
+The external-drive selection is only a permission and mount-point foundation: it does not yet create a virtual disk on USB, expose a block device to a guest, or connect QEMU. The existing RAW containers remain private to the app. The next engineering milestone is to integrate an actual ARM64-hosted x86/x86-64 TCG engine, then add UEFI and the minimum virtual devices. For the Redmi 14C, x86-64 Windows would require software instruction translation unless a suitable hardware virtualization path is proven on the device. Performance must be measured on the actual phone.
 
 ## Storage and data safety
 
-- Disk images are stored in the app-private directory. They are not directly exposed as USB files in this milestone.
+- Existing RAW disk images are stored in the app-private directory. They are not directly exposed as USB files in this milestone.
+- USB/SSD folder selection stores a persistent Android SAF permission only; no data is written to the selected drive yet.
+- The SAF permission can be revoked from the GHARB screen or by Android/user storage management.
 - Uninstalling the app normally removes its private app data. A later export/import feature is needed before these disks should hold valuable data.
 - Deleting a disk is destructive and the UI asks for confirmation.
 - The current code deliberately does not request broad external-storage permissions for private disk management.
