@@ -24,6 +24,7 @@ import {
   TerminalApp,
 } from '../../apps/SystemToolsApps';
 import { RealPCMirrorView } from '../RealPC/RealPCMirrorView';
+import { SpreadsheetApp } from '../../apps/SpreadsheetApp';
 import { ROOT_IDS } from '../../core/FileSystemEngine';
 
 interface WindowFrameProps {
@@ -131,6 +132,8 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({ win, containerRef }) =
         return <BrowserApp brand="chrome" />;
       case 'writer':
         return <WriterApp initialFileId={win.payload?.fileId} />;
+      case 'spreadsheet':
+        return <SpreadsheetApp initialFileId={win.payload?.fileId} />;
       case 'store':
         return <AppStoreApp />;
       case 'media':
