@@ -58,7 +58,7 @@ export const GharbVmPanel: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [hostInfo, diskState] = await Promise.all([
+      const [hostInfo, diskState, externalState] = await Promise.all([
         getGharbHostInfo(),
         listGharbDiskImages(),
         getGharbExternalDriveStatus(),
