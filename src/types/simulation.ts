@@ -62,6 +62,7 @@ export type VFSNodeType =
   | 'video'
   | 'zip'
   | 'installer'
+  | 'spreadsheet'
   | 'shortcut';
 
 export interface VFSNode {
