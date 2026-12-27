@@ -43,11 +43,13 @@ class GharbVmPlugin : Plugin() {
     fun getHostInfo(call: PluginCall) {
         val base = context.filesDir
         val abis = Build.SUPPORTED_ABIS?.toList() ?: emptyList()
+        val abiArray = JSArray()
+        abis.forEach { abiArray.put(it) }
         call.resolve(JSObject().apply {
             put("androidApi", Build.VERSION.SDK_INT)
             put("manufacturer", Build.MANUFACTURER ?: "unknown")
             put("model", Build.MODEL ?: "unknown")
-            put("supportedAbis", JSArray(abis))
+            put("supportedAbis", abiArray)
             put("primaryAbi", abis.firstOrNull() ?: "unknown")
             put("supportsArm64", abis.contains("arm64-v8a"))
             put("availableBytes", base.usableSpace)
