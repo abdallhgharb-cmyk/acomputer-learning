@@ -441,6 +441,8 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
       openApp('explorer', { folderId: node.id });
     } else if (node.type === 'zip') {
       extractVfsZip(node.id);
+    } else if (node.type === 'spreadsheet') {
+      openApp('spreadsheet', { fileId: node.id });
     } else if (node.type === 'document' || node.type === 'text') {
       openApp('writer', { fileId: node.id });
     } else {
