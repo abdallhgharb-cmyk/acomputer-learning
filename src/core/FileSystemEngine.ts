@@ -108,6 +108,22 @@ export function createInitialVFS(): Record<string, VFSNode> {
       createdAt: now,
       updatedAt: now,
     },
+    {
+      id: 'file_expense_sheet',
+      name: 'جدول_المصروفات.xlsx',
+      parentId: ROOT_IDS.DOCUMENTS,
+      type: 'spreadsheet',
+      tableData: [
+        ['الصنف', 'الكمية', 'السعر', 'الإجمالي', 'ملاحظة', ''],
+        ['أقلام', '10', '2', '=B2*C2', 'قرطاسية', ''],
+        ['دفاتر', '5', '12', '=B3*C3', 'قرطاسية', ''],
+        ['ملفات', '3', '8', '=B4*C4', 'مكتبية', ''],
+        ['المجموع', '', '', '=SUM(D2:D4)', '', ''],
+      ],
+      sizeLabel: '4 KB',
+      createdAt: now,
+      updatedAt: now,
+    },
     // Pictures
     {
       id: 'img_alpine',
