@@ -127,7 +127,7 @@ class GharbVmPlugin : Plugin() {
         } catch (error: Exception) {
             temporary.delete()
             destination.delete()
-            call.reject("Unable to create GHARB disk image: ${error.message}", error)
+            call.reject("Unable to create GHARB disk image: ${error.message}")
         }
     }
 
