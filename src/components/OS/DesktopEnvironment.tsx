@@ -85,6 +85,7 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
   const togglePinTaskbarApp = useSimulatorStore((s) => s.togglePinTaskbarApp);
   const togglePinStartApp = useSimulatorStore((s) => s.togglePinStartApp);
   const openPropertiesModal = useSimulatorStore((s) => s.openPropertiesModal);
+  const uninstallStoreApp = useSimulatorStore((s) => s.uninstallStoreApp);
   const runDefenderScanOnNode = useSimulatorStore((s) => s.runDefenderScanOnNode);
   const toggleTaskView = useSimulatorStore((s) => s.toggleTaskView);
   const toggleRunDialog = useSimulatorStore((s) => s.toggleRunDialog);
@@ -102,7 +103,7 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
     target: DesktopContextTarget;
   } | null>(null);
   const [subMenu, setSubMenu] = useState<
-    null | 'view' | 'sort' | 'resolution' | 'new' | 'sendTo'
+    null | 'view' | 'sort' | 'resolution' | 'new' | 'sendTo' | 'moveTo'
   >(null);
   const [selectedIcons, setSelectedIcons] = useState<string[]>([]);
   const [renamingNodeId, setRenamingNodeId] = useState<string | null>(null);
@@ -408,6 +409,10 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
   const browserNewTab = useSimulatorStore((s) => s.browserNewTab);
 
   const handleOpenVfsNode = (node: VFSNode) => {
+    if (node.appInstallId) {
+      openApp(node.appInstallId);
+      return;
+    }
     if (node.externalUrl) {
       browserNewTab(node.externalUrl);
       openApp('browser');
@@ -1116,7 +1121,47 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  openApp('sysinfo');
+                  const t = contextMenu.target as { kind: 'system'; appId: AppId; label: string };
+                  const shortcutName = language === 'ar' ? t.label + ' - اختصار.lnk' : t.label + ' - Shortcut.lnk';
+                  createVfsFile(ROOT_IDS.DESKTOP, shortcutName, 'shortcut', '', {
+                    appInstallId: t.appId,
+                    sizeLabel: 'Shortcut',
+                  });
+                  showToast(language === 'ar' ? 'تم إنشاء اختصار على سطح المكتب.' : 'Desktop shortcut created.', 'success');
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-sky-500/15"
+              >
+                <Link2 className="w-3.5 h-3.5 text-sky-600" />
+                <span>{language === 'ar' ? 'إنشاء اختصار على سطح المكتب' : 'Create desktop shortcut'}</span>
+              </button>
+              {STORE_APP_CATALOG.some((app) => app.id === (contextMenu.target as { appId: AppId }).appId) &&
+                installedApps[(contextMenu.target as { appId: AppId }).appId] && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const t = contextMenu.target as { kind: 'system'; appId: AppId };
+                      uninstallStoreApp(t.appId);
+                      showToast(language === 'ar' ? 'تم إلغاء تثبيت التطبيق من النظام الافتراضي.' : 'App uninstalled from the simulated system.', 'success');
+                      setContextMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 text-red-600"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{language === 'ar' ? 'إلغاء التثبيت' : 'Uninstall'}</span>
+                  </button>
+                )}
+              <div className="my-1 border-t border-slate-200" />
+              <button
+                type="button"
+                onClick={() => {
+                  const t = contextMenu.target as { kind: 'system'; appId: AppId; label: string };
+                  showToast(
+                    language === 'ar'
+                      ? 'تطبيق نظام: ' + t.label + '. هذه خصائص التطبيق الافتراضي داخل PC MASTER.'
+                      : 'System app: ' + t.label + '. This is application information in PC MASTER.',
+                    'info',
+                  );
                   setContextMenu(null);
                 }}
                 className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-sky-500/15"
@@ -1196,6 +1241,19 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
                     </span>
                   </button>
 
+                  {node.type === 'zip' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        extractVfsZip(node.id);
+                        setContextMenu(null);
+                      }}
+                      className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-sky-500/15 text-sky-700"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>{language === 'ar' ? 'استخراج الكل هنا' : 'Extract all here'}</span>
+                    </button>
+                  )}
                   <div className="my-1 border-t border-slate-200" />
 
                   <button
@@ -1282,6 +1340,45 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
                   </div>
 
                   <div className="my-1 border-t border-slate-200" />
+
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setSubMenu('moveTo')}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSubMenu((s) => (s === 'moveTo' ? null : 'moveTo'))}
+                      className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-sky-500/15"
+                    >
+                      <span>{language === 'ar' ? 'نقل إلى مجلد' : 'Move to folder'}</span>
+                      <ChevronSub className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                    {subMenu === 'moveTo' && (
+                      <div className="absolute top-0 start-full ms-1 w-44 bg-[#F3F3F3] border border-slate-300 rounded-xl shadow-xl py-1 z-50">
+                        {[
+                          { id: ROOT_IDS.DESKTOP, ar: 'سطح المكتب', en: 'Desktop' },
+                          { id: ROOT_IDS.DOCUMENTS, ar: 'المستندات', en: 'Documents' },
+                          { id: ROOT_IDS.DOWNLOADS, ar: 'التنزيلات', en: 'Downloads' },
+                          { id: ROOT_IDS.PICTURES, ar: 'الصور', en: 'Pictures' },
+                          ...(hardware.usbConnected ? [{ id: ROOT_IDS.USB, ar: 'وحدة USB (E:)', en: 'USB Drive (E:)' }] : []),
+                        ].filter((target) => target.id !== node.parentId).map((target) => (
+                          <button
+                            key={target.id}
+                            type="button"
+                            onClick={() => {
+                              moveVfsNodes([node.id], target.id);
+                              setContextMenu(null);
+                              setSubMenu(null);
+                              showToast(language === 'ar' ? 'تم نقل العنصر إلى المجلد المحدد.' : 'Item moved to the selected folder.', 'success');
+                            }}
+                            className="w-full px-3 py-1.5 text-start hover:bg-sky-500/15"
+                          >
+                            {language === 'ar' ? target.ar : target.en}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
                   <button
                     type="button"
