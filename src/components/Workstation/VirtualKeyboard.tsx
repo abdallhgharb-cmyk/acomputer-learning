@@ -135,6 +135,11 @@ export const VirtualKeyboard: React.FC = () => {
       }
 
       if (bootPhase === 'desktop') {
+        if ((e.altKey && e.shiftKey) || (e.metaKey && e.key === ' ')) {
+          e.preventDefault();
+          toggleKeyboardLang();
+          return;
+        }
         if (e.metaKey && lower === 'e') {
           e.preventDefault();
           openApp('explorer', { folderId: 'folder_this_pc' });
@@ -246,7 +251,7 @@ export const VirtualKeyboard: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [biosOpen, bootPhase, enterBiosSetup, exitBiosSetup, minimizeAllWindows, openApp, toggleTaskView, triggerShortcutAction, triggerVirtualKey]);
+  }, [biosOpen, bootPhase, enterBiosSetup, exitBiosSetup, minimizeAllWindows, openApp, toggleKeyboardLang, toggleTaskView, triggerShortcutAction, triggerVirtualKey]);
 
   const handleFunctionKey = (key: string) => {
     if (!fnActive || !/^F([1-9]|1[0-2])$/.test(key)) {
