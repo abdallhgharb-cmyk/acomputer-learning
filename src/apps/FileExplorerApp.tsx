@@ -8,6 +8,7 @@ import {
   Copy,
   Edit3,
   FileText,
+  FileSpreadsheet,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -650,6 +651,10 @@ export const FileExplorerApp: React.FC<FileExplorerAppProps> = ({
       });
       return;
     }
+    if (node.appInstallId) {
+      openApp(node.appInstallId);
+      return;
+    }
     if (node.type === 'shortcut' && node.shortcutTargetId && vfs[node.shortcutTargetId]) {
       handleOpenItem(vfs[node.shortcutTargetId]);
       return;
@@ -691,6 +696,8 @@ export const FileExplorerApp: React.FC<FileExplorerAppProps> = ({
         return <Video className={`${sizeCls} text-indigo-600`} />;
       case 'zip':
         return <Archive className={`${sizeCls} text-amber-700`} />;
+      case 'spreadsheet':
+        return <FileSpreadsheet className={`${sizeCls} text-emerald-700`} />;
       case 'shortcut':
         return <Link2 className={`${sizeCls} text-sky-700`} />;
       default:
