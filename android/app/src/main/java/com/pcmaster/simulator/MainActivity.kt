@@ -20,6 +20,7 @@ class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(ScreenRecorderPlugin::class.java)
         registerPlugin(DeviceStoragePlugin::class.java)
+        registerPlugin(GharbVmPlugin::class.java)
         super.onCreate(savedInstanceState)
 
         bridge?.webView?.let { webView ->
