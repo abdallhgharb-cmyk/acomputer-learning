@@ -136,6 +136,13 @@ export const SpreadsheetApp: React.FC<SpreadsheetAppProps> = ({ initialFileId })
   };
 
   const addRow = () => setGrid((prev) => [...prev, Array(6).fill('')]);
+  const handleSheetKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      event.stopPropagation();
+      saveWorkbook();
+    }
+  };
   const insertSum = () => {
     const match = selectedCell.match(/^([A-F])([0-9]+)$/);
     if (!match) return;
@@ -159,7 +166,7 @@ export const SpreadsheetApp: React.FC<SpreadsheetAppProps> = ({ initialFileId })
   });
 
   return (
-    <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="h-full min-h-0 flex flex-col bg-[#f8fafc] text-slate-900 text-xs">
+    <div dir={language === 'ar' ? 'rtl' : 'ltr'} onKeyDown={handleSheetKeyDown} className="h-full min-h-0 flex flex-col bg-[#f8fafc] text-slate-900 text-xs">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2 font-bold text-sm">
           <FileSpreadsheet className="w-5 h-5 text-emerald-700" />
