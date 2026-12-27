@@ -50,7 +50,8 @@ export type AppId =
   | 'terminal'
   | 'taskmgr'
   | 'sysinfo'
-  | 'pcmirror';
+  | 'pcmirror'
+  | 'spreadsheet';
 
 export type VFSNodeType =
   | 'folder'
