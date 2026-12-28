@@ -43,6 +43,8 @@ interface GharbVmNativePlugin {
   createExternalDiskImage(options: { sizeGiB: 32 | 64 }): Promise<{ disk: GharbExternalDisk; created: boolean }>;
   getExternalDiskStatus(): Promise<{ selected: boolean; name: string; sizeBytes: number; uri: string }>;
   deleteExternalDiskImage(): Promise<{ deleted: boolean }>;
+  getVmConfig(): Promise<GharbVmConfig>;
+  setVmConfig(options: { ramMiB: number; cpuCores: number }): Promise<GharbVmConfig>;
   chooseWindowsIso(): Promise<GharbIsoStatus>;
   getWindowsIsoStatus(): Promise<GharbIsoStatus>;
   forgetWindowsIso(): Promise<{ forgotten: boolean }>;
@@ -58,6 +60,13 @@ interface GharbVmNativePlugin {
     availableBytes: number;
   }>;
   deleteDiskImage(options: { id: string }): Promise<{ deleted: boolean }>;
+}
+
+export interface GharbVmConfig {
+  ramMiB: number;
+  cpuCores: number;
+  maxRamMiB: number;
+  maxCpuCores: number;
 }
 
 const GharbVmNative = registerPlugin<GharbVmNativePlugin>('GharbVm');
@@ -151,4 +160,14 @@ export async function getGharbExternalDiskStatus(): Promise<{ selected: boolean;
 export async function deleteGharbExternalDiskImage(): Promise<{ deleted: boolean }> {
   requireGharbVm();
   return GharbVmNative.deleteExternalDiskImage();
+}
+
+export async function getGharbVmConfig(): Promise<GharbVmConfig> {
+  requireGharbVm();
+  return GharbVmNative.getVmConfig();
+}
+
+export async function setGharbVmConfig(options: { ramMiB: number; cpuCores: number }): Promise<GharbVmConfig> {
+  requireGharbVm();
+  return GharbVmNative.setVmConfig(options);
 }
