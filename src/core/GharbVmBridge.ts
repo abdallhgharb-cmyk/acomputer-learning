@@ -37,6 +37,8 @@ export interface GharbDiskImage {
 
 interface GharbVmNativePlugin {
   getHostInfo(): Promise<GharbHostInfo>;
+  getEngineBundleStatus(): Promise<{ bundleAvailable: boolean; engineReady: boolean; version: string }>;
+  prepareEngine(): Promise<{ ready: boolean; version: string; message: string }>;
   chooseExternalDrive(): Promise<GharbExternalDriveStatus>;
   getExternalDriveStatus(): Promise<GharbExternalDriveStatus>;
   forgetExternalDrive(): Promise<{ forgotten: boolean }>;
@@ -92,6 +94,16 @@ function requireGharbVm(): void {
 export async function getGharbHostInfo(): Promise<GharbHostInfo> {
   requireGharbVm();
   return GharbVmNative.getHostInfo();
+}
+
+export async function getGharbEngineBundleStatus(): Promise<{ bundleAvailable: boolean; engineReady: boolean; version: string }> {
+  requireGharbVm();
+  return GharbVmNative.getEngineBundleStatus();
+}
+
+export async function prepareGharbEngine(): Promise<{ ready: boolean; version: string; message: string }> {
+  requireGharbVm();
+  return GharbVmNative.prepareEngine();
 }
 
 export async function listGharbDiskImages(): Promise<{
