@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Cpu, HardDrive, MemoryStick, PlayCircle, ShieldAlert } from 'lucide-react';
+import { Cpu, MemoryStick, PlayCircle, ShieldAlert } from 'lucide-react';
 import { getGharbVmConfig, setGharbVmConfig, type GharbVmConfig } from '../../core/GharbVmBridge';
 
 type Props = {
