@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import {
   chooseGharbExternalDrive,
+  getGharbEngineBundleStatus,
+  prepareGharbEngine,
   createGharbExternalDiskImage,
   getGharbExternalDiskStatus,
   deleteGharbExternalDiskImage,
@@ -51,6 +53,7 @@ export const GharbVmPanel: React.FC = () => {
   const [disks, setDisks] = useState<GharbDiskImage[]>([]);
   const [externalDrive, setExternalDrive] = useState<GharbExternalDriveStatus | null>(null);
   const [windowsIso, setWindowsIso] = useState<GharbIsoStatus | null>(null);
+  const [engineBundleAvailable, setEngineBundleAvailable] = useState(false);
   const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string; randomAccess: boolean } | null>(null);
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -68,17 +71,19 @@ export const GharbVmPanel: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [hostInfo, diskState, externalState, isoState, externalDiskState] = await Promise.all([
+      const [hostInfo, diskState, externalState, isoState, externalDiskState, engineState] = await Promise.all([
         getGharbHostInfo(),
         listGharbDiskImages(),
         getGharbExternalDriveStatus(),
         getGharbWindowsIsoStatus(),
         getGharbExternalDiskStatus(),
+        getGharbEngineBundleStatus(),
       ]);
       setHost(hostInfo);
       setDisks(diskState.disks);
       setExternalDrive(externalState);
       setWindowsIso(isoState);
+      setEngineBundleAvailable(engineState.bundleAvailable);
       setExternalDisk(externalDiskState.selected ? { name: externalDiskState.name, sizeBytes: externalDiskState.sizeBytes, uri: externalDiskState.uri, randomAccess: externalDiskState.randomAccess } : null);
       setAvailableBytes(diskState.availableBytes);
     } catch (cause) {
@@ -157,6 +162,25 @@ export const GharbVmPanel: React.FC = () => {
       setNotice('تم حذف ملف القرص الخارجي.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر حذف القرص الخارجي.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePrepareEngine = async () => {
+    if (!engineBundleAvailable) {
+      setError('حزمة QEMU غير موجودة داخل نسخة APK الحالية.');
+      return;
+    }
+    setBusy('prepare-engine');
+    setNotice(null);
+    setError(null);
+    try {
+      const result = await prepareGharbEngine();
+      setNotice(result.message || `تم اختبار ${result.version} بنجاح.`);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر تجهيز محرك QEMU.');
     } finally {
       setBusy(null);
     }
@@ -381,6 +405,9 @@ export const GharbVmPanel: React.FC = () => {
         nativeAvailable={nativeAvailable}
         engineReady={host?.engineReady === true}
         installActionAvailable={false}
+        engineBundleAvailable={engineBundleAvailable}
+        preparingEngine={busy === 'prepare-engine'}
+        onPrepareEngine={() => void handlePrepareEngine()}
         isoSelected={windowsIso?.selected === true}
         isoReadable={windowsIso?.readable === true}
         isoValidated={windowsIso?.validated === true}
