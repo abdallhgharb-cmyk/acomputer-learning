@@ -61,8 +61,8 @@ jobs:
             test -d "$PREFIX/lib"
             ITEMS=(lib)
             if [ -d "$PREFIX/share/qemu" ]; then ITEMS+=(share/qemu); fi
-            tar -czf /home/builder/termux-packages/build/gharb-qemu-runtime-libs.tar.gz -C "$PREFIX" "${ITEMS[@]}"
-          '
+            tar -czf - -C "$PREFIX" "${ITEMS[@]}"
+          ' > build/gharb-qemu-runtime-libs.tar.gz
           test -s build/gharb-qemu-runtime-libs.tar.gz
 
       - name: Assemble self-contained GHARB QEMU runtime and corresponding source
