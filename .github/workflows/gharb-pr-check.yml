@@ -93,18 +93,60 @@ jobs:
             cp -a "$PREFIX/share/qemu" build/qemu-runtime/share/qemu
           fi
           tar -xzf native/termux-packages/build/gharb-qemu-runtime-libs.tar.gz -C build/qemu-runtime
-          # Java ZipInputStream cannot recreate Unix symlinks; materialize every runtime symlink as a real file.
-          while IFS= read -r -d '' link; do
-            target="$(readlink -e "$link")"
-            if [ -z "$target" ] || [ ! -f "$target" ]; then
-              echo "Unresolved QEMU runtime symlink: $link -> $(readlink "$link")" >&2
-              exit 1
-            fi
-            temp="${link}.gharb-resolved"
-            cp "$target" "$temp"
-            chmod --reference="$target" "$temp"
-            mv -f "$temp" "$link"
-          done < <(find build/qemu-runtime -type l -print0)
+          # Android's runtime ZIP must contain regular files, not Unix symlinks.
+          # Map Termux-prefix absolute links into the staged runtime, and leave
+          # Android platform libraries (for example /system and /apex) to Android.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import shutil
+
+          root = Path("build/qemu-runtime").resolve()
+          termux_prefix = "/data/data/com.termux/files/usr/"
+          materialized = 0
+          external = 0
+
+          def resolve_link(link, seen):
+              if link in seen:
+                  raise RuntimeError(f"QEMU runtime symlink cycle: {link}")
+              raw = os.readlink(link)
+              if os.path.isabs(raw):
+                  if raw.startswith(termux_prefix):
+                      target = root / raw[len(termux_prefix):]
+                  else:
+                      return None
+              else:
+                  target = link.parent / raw
+
+              target = Path(os.path.normpath(str(target)))
+              try:
+                  target.relative_to(root)
+              except ValueError:
+                  return None
+
+              if target.is_symlink():
+                  return resolve_link(target, seen | {link})
+              if target.is_file():
+                  return target
+              raise RuntimeError(f"Unresolved bundled QEMU symlink: {link} -> {raw}")
+
+          for link in sorted(root.rglob("*")):
+              if not link.is_symlink():
+                  continue
+              target = resolve_link(link, set())
+              if target is None:
+                  link.unlink()
+                  external += 1
+                  continue
+              temp = link.with_name(link.name + ".gharb-resolved")
+              shutil.copy2(target, temp)
+              os.replace(temp, link)
+              materialized += 1
+
+          print(f"Materialized {materialized} bundled symlinks; removed {external} Android platform links.")
+          PY
+          find build/qemu-runtime -type l -print > build/qemu-runtime-symlinks.txt
+          test ! -s build/qemu-runtime-symlinks.txt
           test -d build/qemu-runtime/lib
           test -s build/qemu-runtime/share/qemu/bios-256k.bin
           readelf -h build/qemu-runtime/bin/qemu-system-x86_64 | grep 'AArch64' > /dev/null
