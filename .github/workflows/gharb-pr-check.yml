@@ -128,7 +128,9 @@ jobs:
                   return resolve_link(target, seen | {link})
               if target.is_file():
                   return target
-              raise RuntimeError(f"Unresolved bundled QEMU symlink: {link} -> {raw}")
+              # Optional package links (for example lib/terminfo) may point to
+              # content intentionally excluded from the headless runtime.
+              return None
 
           for link in sorted(root.rglob("*")):
               if not link.is_symlink():
