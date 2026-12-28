@@ -511,8 +511,8 @@ class GharbVmPlugin : Plugin() {
             return
         }
         val current = vmConfigJson()
-        val maxRam = current.getInteger("maxRamMiB")
-        val maxCores = current.getInteger("maxCpuCores")
+        val maxRam = current.getInt("maxRamMiB")
+        val maxCores = current.getInt("maxCpuCores")
         if (requestedRam !in 512..maxRam || requestedRam % 256 != 0 || requestedCores !in 1..maxCores) {
             call.reject("Requested VM resources exceed the safe host limits.")
             return
