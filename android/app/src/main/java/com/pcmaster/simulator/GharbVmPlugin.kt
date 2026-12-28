@@ -499,12 +499,16 @@ class GharbVmPlugin : Plugin() {
         val permission = uri?.let { selected ->
             context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == selected }
         }
+        val readable = permission?.isReadPermission == true
+        val validated = try {
+            readable && uri != null && validateWindowsIso(uri) > 0L
+        } catch (_: Exception) { false }
         call.resolve(JSObject().apply {
-            put("selected", uri != null && permission?.isReadPermission == true)
+            put("selected", uri != null && readable && validated)
             put("name", prefs.getString("windows_iso_name", "") ?: "")
             put("sizeBytes", prefs.getLong("windows_iso_size", -1L))
-            put("readable", permission?.isReadPermission == true)
-            put("validated", prefs.getBoolean("windows_iso_validated", false))
+            put("readable", readable)
+            put("validated", validated)
         })
     }
 
