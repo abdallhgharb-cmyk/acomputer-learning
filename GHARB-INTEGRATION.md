@@ -25,6 +25,15 @@ This document tracks the first integration slice of GHARB into PC MASTER / Learn
 8. Create a 32/64 GiB RAW disk file under the selected USB/SSD folder using Android SAF and a file descriptor.
 9. Persist external disk metadata, restore its status after app restart, and provide confirmed deletion.
 10. Select a Windows ISO from local or external storage and persist read permission for later engine integration.
+11. Persist RAM and virtual CPU core choices with limits computed from currently available host memory and CPU count.
+12. Add a Windows 10 installation readiness wizard. It validates the selected ISO, 32 GiB external disk and native engine status; installation remains disabled until the engine reports ready.
+13. Add a CI job based on the Termux Android NDK build recipe for `qemu-system-x86-64-headless`, targeting `x86_64-softmmu` on Android ARM64; the job checks the package architecture and preserves a build artifact.
+
+## QEMU build plan and licensing
+
+The first Android engine baseline is pinned to the Termux recipe for QEMU 11.1.4 because that recipe documents the Android ARM64 toolchain, source checksum and the `x86_64-softmmu` target. Upstream QEMU 11.2.0 is newer, but the Android recipe is not yet updated to that release at the time this build plan was written. The first objective is a reproducible Android ARM64 engine candidate; the version can be advanced after the Android build recipe and patches are validated. QEMU is GPL-2.0 in the selected Termux package: any APK distribution containing it must preserve notices and comply with corresponding-source requirements.
+
+The QEMU build CI verifies an ARM64 executable package. It does not yet make that package runnable inside the APK. The subsequent integration work must bundle the executable and every required runtime library/data file in a way compatible with Android's native-library loading and execution restrictions, then expose safe lifecycle controls to the app.
 
 ## Important limitation
 
