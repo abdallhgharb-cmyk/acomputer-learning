@@ -501,7 +501,10 @@ class GharbVmPlugin : Plugin() {
         }
         val readable = permission?.isReadPermission == true
         val validated = try {
-            readable && uri != null && validateWindowsIso(uri) > 0L
+            if (!readable || uri == null) false else {
+                validateWindowsIso(uri)
+                true
+            }
         } catch (_: Exception) { false }
         call.resolve(JSObject().apply {
             put("selected", uri != null && readable && validated)
