@@ -277,4 +277,150 @@ class GharbVmPlugin : Plugin() {
         call.resolve(JSObject().apply { put("forgotten", true) })
     }
 
+
+    private fun externalDiskJson(uri: Uri, displayName: String, sizeBytes: Long): JSObject =
+        JSObject().apply {
+            put("uri", uri.toString())
+            put("name", displayName)
+            put("sizeBytes", sizeBytes)
+            put("format", "raw")
+            put("location", "external")
+        }
+
+    private fun queryDocumentName(uri: Uri): String {
+        return context.contentResolver.query(
+            uri,
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: "GHARB-Windows.img"
+    }
+
+    @PluginMethod
+    fun createExternalDiskImage(call: PluginCall) {
+        val sizeGiB = call.getInt("sizeGiB") ?: 32
+        if (sizeGiB !in listOf(32, 64)) {
+            call.reject("GHARB external disk size must be 32 or 64 GiB.")
+            return
+        }
+        val prefs = externalDrivePreferences()
+        val rawTree = prefs.getString("tree_uri", null)
+        val treeUri = try { rawTree?.let { Uri.parse(it) } } catch (_: Exception) { null }
+        val permission = treeUri?.let { selected ->
+            context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == selected }
+        }
+        if (treeUri == null || permission?.isWritePermission != true) {
+            call.reject("Select a writable USB / SSD folder first.")
+            return
+        }
+
+        val fileName = "GHARB-Windows-${sizeGiB}GB.img"
+        var diskUri: Uri? = null
+        try {
+            diskUri = DocumentsContract.createDocument(
+                context.contentResolver,
+                treeUri,
+                "application/octet-stream",
+                fileName
+            ) ?: throw IllegalStateException("The USB provider could not create a disk file.")
+            val descriptor = context.contentResolver.openFileDescriptor(diskUri, "rw")
+                ?: throw IllegalStateException("The USB provider did not open the disk for writing.")
+            descriptor.use { pfd ->
+                val bytes = sizeGiB.toLong() * 1024L * 1024L * 1024L
+                android.system.Os.ftruncate(pfd.fileDescriptor, bytes)
+                android.system.Os.fsync(pfd.fileDescriptor)
+            }
+            val resultUri = diskUri
+            call.resolve(JSObject().apply {
+                put("disk", externalDiskJson(resultUri, queryDocumentName(resultUri), sizeGiB.toLong() * 1024L * 1024L * 1024L))
+                put("created", true)
+            })
+        } catch (error: Exception) {
+            try { diskUri?.let { DocumentsContract.deleteDocument(context.contentResolver, it) } } catch (_: Exception) {}
+            call.reject("Could not create a ${sizeGiB} GiB file on this USB / SSD. Use exFAT or a filesystem supporting files larger than 4 GiB. Details: ${error.message}")
+        }
+    }
+
+    @PluginMethod
+    fun chooseWindowsIso(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(call, intent, "onWindowsIsoPicked")
+    }
+
+    @ActivityCallback
+    private fun onWindowsIsoPicked(call: PluginCall?, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            call?.resolve(JSObject().apply { put("selected", false) })
+            return
+        }
+        val name = queryDocumentName(uri)
+        if (!name.lowercase().endsWith(".iso")) {
+            call?.reject("Choose a Windows ISO file ending in .iso.")
+            return
+        }
+        val flags = (result.data?.flags ?: 0) and Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (error: Exception) {
+            call?.reject("Android could not keep access to this ISO: ${error.message}")
+            return
+        }
+        val size = context.contentResolver.query(
+            uri, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null
+        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else -1L } ?: -1L
+        externalDrivePreferences().edit()
+            .putString("windows_iso_uri", uri.toString())
+            .putString("windows_iso_name", name)
+            .putLong("windows_iso_size", size)
+            .apply()
+        call?.resolve(JSObject().apply {
+            put("selected", true)
+            put("name", name)
+            put("sizeBytes", size)
+            put("readable", true)
+        })
+    }
+
+    @PluginMethod
+    fun getWindowsIsoStatus(call: PluginCall) {
+        val prefs = externalDrivePreferences()
+        val raw = prefs.getString("windows_iso_uri", null)
+        val uri = try { raw?.let { Uri.parse(it) } } catch (_: Exception) { null }
+        val permission = uri?.let { selected ->
+            context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == selected }
+        }
+        call.resolve(JSObject().apply {
+            put("selected", uri != null && permission?.isReadPermission == true)
+            put("name", prefs.getString("windows_iso_name", "") ?: "")
+            put("sizeBytes", prefs.getLong("windows_iso_size", -1L))
+            put("readable", permission?.isReadPermission == true)
+        })
+    }
+
+    @PluginMethod
+    fun forgetWindowsIso(call: PluginCall) {
+        val prefs = externalDrivePreferences()
+        val raw = prefs.getString("windows_iso_uri", null)
+        try {
+            raw?.let { Uri.parse(it) }?.let { uri ->
+                val permission = context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri }
+                if (permission?.isReadPermission == true) {
+                    context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        } catch (_: Exception) {}
+        prefs.edit().remove("windows_iso_uri").remove("windows_iso_name").remove("windows_iso_size").apply()
+        call.resolve(JSObject().apply { put("forgotten", true) })
+    }
+
+
 }
