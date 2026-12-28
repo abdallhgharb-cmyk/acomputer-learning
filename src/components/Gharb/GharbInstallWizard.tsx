@@ -9,6 +9,9 @@ type Props = {
   preparingEngine: boolean;
   onPrepareEngine: () => void;
   installActionAvailable: boolean;
+  vmRunning: boolean;
+  startingVm: boolean;
+  onInstall: () => void;
   isoSelected: boolean;
   isoReadable: boolean;
   isoValidated: boolean;
@@ -18,7 +21,7 @@ type Props = {
 };
 
 export const GharbInstallWizard: React.FC<Props> = ({
-  nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes,
+  nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, vmRunning, startingVm, onInstall, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes,
 }) => {
   const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 1536, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
   const [savedConfig, setSavedConfig] = useState({ ramMiB: 1536, cpuCores: 2 });
@@ -89,12 +92,12 @@ export const GharbInstallWizard: React.FC<Props> = ({
         </button>
       </div>
 
-      <button type="button" disabled={!canInstall || busy} title={!engineReady ? 'محرك TCG لم يجتز اختبار الجاهزية' : !installActionAvailable ? 'وظيفة تشغيل التثبيت الأصلية لم تُدمج بعد' : resourcesDirty ? 'احفظ إعدادات الذاكرة والأنوية أولاً' : undefined} className="w-full min-h-14 rounded-xl bg-indigo-700 text-white font-black flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed">
-        <PlayCircle className="w-5 h-5"/> إضافة وتثبيت Windows 10
+      <button type="button" onClick={onInstall} disabled={!canInstall || busy || startingVm || vmRunning} title={!engineReady ? 'محرك TCG لم يجتز اختبار الجاهزية' : !installActionAvailable ? 'وظيفة تشغيل التثبيت الأصلية لم تُدمج بعد' : resourcesDirty ? 'احفظ إعدادات الذاكرة والأنوية أولاً' : undefined} className="w-full min-h-14 rounded-xl bg-indigo-700 text-white font-black flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed">
+        <PlayCircle className="w-5 h-5"/> {startingVm ? 'جارٍ تشغيل مثبت Windows...' : vmRunning ? 'مثبت Windows يعمل' : 'بدء تثبيت Windows 10'}
       </button>
       <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-5">
         <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5"/>
-        الزر لا يبدأ أي عملية حتى تكتمل وظيفة تشغيل QEMU الأصلية وربط القرص وISO فعلياً. حتى نجاح فحوص البناء وحده لا يعني أن ويندوز قادر على الإقلاع.
+عند نجاح الفحوص، يبدأ هذا الزر محرك QEMU باستخدام ملف ISO والقرص الخارجي المحددين. سيظهر بعد ذلك عرض الشاشة الافتراضية. نجاح بدء المحرك لا يضمن اكتمال تثبيت Windows؛ يجب متابعة شاشة المثبّت.
       </div>
       {saved && <div className="text-xs text-emerald-700">تم حفظ إعدادات الذاكرة والأنوية على الجهاز.</div>}
       {error && <div role="alert" className="text-xs text-red-700">{error}</div>}
