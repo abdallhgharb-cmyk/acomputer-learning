@@ -16,6 +16,7 @@ import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.zip.ZipInputStream
 
 /**
  * GHARB storage foundation.
@@ -65,8 +66,8 @@ class GharbVmPlugin : Plugin() {
             put("kvmWritable", kvmDevice.canWrite())
             put("availableBytes", base.usableSpace)
             put("totalBytes", base.totalSpace)
-            // Intentionally false until a real guest CPU + machine model exists.
-            put("engineReady", false)
+            // True only after the bundled ARM64 QEMU runtime passed its native --version smoke test.
+            put("engineReady", isQemuEngineReady())
         })
     }
 
@@ -536,6 +537,124 @@ class GharbVmPlugin : Plugin() {
         call.resolve(JSObject().apply { put("forgotten", true) })
     }
 
+
+    private fun qemuRuntimeDirectory(): File = File(context.filesDir, "gharb/runtime")
+
+    private fun qemuEnginePreferences() =
+        context.getSharedPreferences("gharb_qemu_engine", Context.MODE_PRIVATE)
+
+    private fun isQemuEngineReady(): Boolean {
+        val root = qemuRuntimeDirectory()
+        val executable = File(root, "bin/qemu-system-x86_64")
+        val firmware = File(root, "share/qemu/bios-256k.bin")
+        val libraries = File(root, "lib")
+        return qemuEnginePreferences().getBoolean("ready", false) &&
+            executable.isFile && executable.canExecute() &&
+            firmware.isFile && libraries.isDirectory
+    }
+
+    private fun extractQemuRuntime(destination: File) {
+        val staging = File(context.cacheDir, "gharb-qemu-stage-${System.currentTimeMillis()}")
+        if (staging.exists()) staging.deleteRecursively()
+        if (!staging.mkdirs()) throw IllegalStateException("Unable to create QEMU staging directory.")
+        try {
+            ZipInputStream(context.assets.open("gharb-qemu-runtime.zip").buffered()).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    val target = File(staging, entry.name).canonicalFile
+                    val base = staging.canonicalFile
+                    if (target != base && !target.path.startsWith(base.path + File.separator)) {
+                        throw SecurityException("Unsafe path in QEMU runtime archive.")
+                    }
+                    if (entry.isDirectory) {
+                        if (!target.exists() && !target.mkdirs()) {
+                            throw IllegalStateException("Unable to create QEMU runtime directory.")
+                        }
+                    } else {
+                        target.parentFile?.let { if (!it.exists() && !it.mkdirs()) {
+                            throw IllegalStateException("Unable to create QEMU runtime parent directory.")
+                        } }
+                        target.outputStream().buffered().use { output -> zip.copyTo(output) }
+                    }
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+
+            val executable = File(staging, "bin/qemu-system-x86_64")
+            val firmware = File(staging, "share/qemu/bios-256k.bin")
+            val libraries = File(staging, "lib")
+            if (!executable.isFile || !firmware.isFile || !libraries.isDirectory) {
+                throw IllegalStateException("The QEMU runtime archive is missing its executable, BIOS firmware or libraries.")
+            }
+            if (!executable.setExecutable(true, false) || !executable.canExecute()) {
+                throw IllegalStateException("Android did not allow GHARB to mark the QEMU engine executable.")
+            }
+
+            if (destination.exists() && !destination.deleteRecursively()) {
+                throw IllegalStateException("Unable to replace the previous QEMU runtime.")
+            }
+            destination.parentFile?.let { if (!it.exists() && !it.mkdirs()) {
+                throw IllegalStateException("Unable to create GHARB runtime directory.")
+            } }
+            if (!staging.renameTo(destination)) {
+                throw IllegalStateException("Unable to install the QEMU runtime into GHARB storage.")
+            }
+        } catch (error: Exception) {
+            staging.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun runQemuVersionCheck(root: File): String {
+        val executable = File(root, "bin/qemu-system-x86_64")
+        val log = File(root, "qemu-version-check.log")
+        val builder = ProcessBuilder(executable.absolutePath, "--version")
+            .directory(root)
+            .redirectErrorStream(true)
+            .redirectOutput(log)
+        val environment = builder.environment()
+        environment["LD_LIBRARY_PATH"] = File(root, "lib").absolutePath
+        environment["QEMU_DATADIR"] = File(root, "share/qemu").absolutePath
+        environment["HOME"] = context.filesDir.absolutePath
+        environment["TMPDIR"] = context.cacheDir.absolutePath
+        val process = builder.start()
+        if (!process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IllegalStateException("QEMU did not finish its startup check within 20 seconds.")
+        }
+        val output = if (log.isFile) log.readText().trim() else ""
+        if (process.exitValue() != 0 || !output.contains("QEMU emulator version")) {
+            throw IllegalStateException("The QEMU runtime failed its startup test: ${output.take(1200)}")
+        }
+        return output.lineSequence().firstOrNull().orEmpty()
+    }
+
+    @PluginMethod
+    fun prepareEngine(call: PluginCall) {
+        Thread {
+            try {
+                val runtime = qemuRuntimeDirectory()
+                val executable = File(runtime, "bin/qemu-system-x86_64")
+                if (!isQemuEngineReady() || !executable.isFile) {
+                    extractQemuRuntime(runtime)
+                }
+                val version = runQemuVersionCheck(runtime)
+                qemuEnginePreferences().edit()
+                    .putBoolean("ready", true)
+                    .putString("version", version)
+                    .apply()
+                call.resolve(JSObject().apply {
+                    put("ready", true)
+                    put("version", version)
+                    put("message", "تم تجهيز محرك QEMU واختبار تشغيله داخل GHARB.")
+                })
+            } catch (error: Exception) {
+                qemuEnginePreferences().edit().putBoolean("ready", false).apply()
+                call.reject("تعذّر تجهيز محرك QEMU: ${error.message}")
+            }
+        }.start()
+    }
 
     private fun vmConfigPreferences() =
         context.getSharedPreferences("gharb_vm_config", Context.MODE_PRIVATE)
