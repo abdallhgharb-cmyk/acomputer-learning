@@ -33,8 +33,10 @@ References:
 - Do not interpret KVM visibility as x86-64 acceleration.
 
 ### 2. x86-64 CPU core
-- Pin and build upstream QEMU TCG for the Android ARM64 host.
-- Add JNI lifecycle/configuration and block-device/ISO interfaces.
+- Build upstream QEMU TCG for the Android ARM64 host using the Termux NDK build recipe.
+- Validate the resulting package and ELF architecture in CI.
+- Package the engine binary and required runtime libraries into the Android app only after a licensing and Android execution review.
+- Add JNI/process lifecycle, ISO access, block-device and display/input interfaces.
 - Keep unsupported host/device combinations explicit; never report a guest boot when the engine has not started.
 
 ### 3. Virtual PC and firmware
@@ -67,14 +69,18 @@ References:
 
 Completed:
 - Native Android host information and storage plugin.
+- Persisted host-limited guest RAM/CPU settings and an installation readiness screen.
+- PR CI pipeline now includes a Termux-based Android ARM64 QEMU package build and ELF architecture verification.
 - Private RAW disk image create/list/delete.
 - TypeScript bridge and GHARB app panel.
 - KVM visibility diagnostic.
 - CI build and APK artifact for this foundation.
 
 Not completed:
-- x86-64 interpreter or JIT.
-- UEFI, chipset, interrupt and device models.
+- QEMU ARM64 package build result must pass CI before it is considered available.
+- Packaging QEMU and its runtime dependencies in the APK, plus a safe native process/JNI lifecycle.
+- ISO and external disk block I/O bridge.
+- UEFI, chipset, interrupt and display/input device integration.
 - Windows ISO boot/install.
 - Real Windows runtime test on Redmi 14C.
 
