@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: gharb-pr-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-qemu:
     name: Build QEMU TCG runtime for Android ARM64
@@ -55,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
-          ./scripts/run-docker.sh bash -lc '
+          docker exec termux-package-builder bash -lc '
             set -euo pipefail
             PREFIX=/data/data/com.termux/files/usr
             test -d "$PREFIX/lib"
