@@ -48,7 +48,14 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
     socketRef.current = socket;
 
     const send = (bytes: Uint8Array) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(bytes);
+      if (socket.readyState !== WebSocket.OPEN) return;
+      // WebSocket.send requires an ArrayBuffer-backed BufferSource in newer
+      // TypeScript DOM typings; copy to a definite ArrayBuffer so a
+      // Uint8Array<ArrayBufferLike> (which may reference SharedArrayBuffer)
+      // is never passed directly.
+      const payload = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(payload).set(bytes);
+      socket.send(payload);
     };
     const take = (count: number): Uint8Array | null => {
       if (buffer.length < count) return null;
