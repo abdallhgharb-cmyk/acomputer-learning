@@ -51,7 +51,7 @@ export const GharbVmPanel: React.FC = () => {
   const [disks, setDisks] = useState<GharbDiskImage[]>([]);
   const [externalDrive, setExternalDrive] = useState<GharbExternalDriveStatus | null>(null);
   const [windowsIso, setWindowsIso] = useState<GharbIsoStatus | null>(null);
-  const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string } | null>(null);
+  const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string; randomAccess: boolean } | null>(null);
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,7 +79,7 @@ export const GharbVmPanel: React.FC = () => {
       setDisks(diskState.disks);
       setExternalDrive(externalState);
       setWindowsIso(isoState);
-      setExternalDisk(externalDiskState.selected ? { name: externalDiskState.name, sizeBytes: externalDiskState.sizeBytes, uri: externalDiskState.uri } : null);
+      setExternalDisk(externalDiskState.selected ? { name: externalDiskState.name, sizeBytes: externalDiskState.sizeBytes, uri: externalDiskState.uri, randomAccess: externalDiskState.randomAccess } : null);
       setAvailableBytes(diskState.availableBytes);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر قراءة حالة GHARB.');
@@ -135,7 +135,7 @@ export const GharbVmPanel: React.FC = () => {
     setError(null);
     try {
       const result = await createGharbExternalDiskImage(sizeGiB);
-      setExternalDisk({ name: result.disk.name, sizeBytes: result.disk.sizeBytes, uri: result.disk.uri });
+      setExternalDisk({ name: result.disk.name, sizeBytes: result.disk.sizeBytes, uri: result.disk.uri, randomAccess: result.disk.randomAccess });
       setNotice(`تم إنشاء ملف القرص ${result.disk.name} على وحدة التخزين الخارجية.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر إنشاء ملف القرص على USB.');
@@ -183,7 +183,7 @@ export const GharbVmPanel: React.FC = () => {
     setBusy('forget-iso');
     try {
       await forgetGharbWindowsIso();
-      setWindowsIso({ selected: false, name: '', sizeBytes: -1, readable: false });
+      setWindowsIso({ selected: false, name: '', sizeBytes: -1, readable: false, validated: false });
       setNotice('تم إلغاء اختيار ملف ISO.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر إلغاء ملف ISO.');
@@ -349,7 +349,7 @@ export const GharbVmPanel: React.FC = () => {
             </button>
           ))}
         </div>
-        {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 flex items-center gap-2"><div className="flex-1 min-w-0">القرص الخارجي: <b dir="ltr" className="break-all">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)}</div><button type="button" onClick={() => void handleDeleteExternalDisk()} disabled={busy !== null} className="p-2 text-red-700 disabled:opacity-40" aria-label="حذف القرص الخارجي"><Trash2 className="w-4 h-4" /></button></div>}
+        {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 flex items-center gap-2"><div className="flex-1 min-w-0">القرص الخارجي: <b dir="ltr" className="break-all">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)} · {externalDisk.randomAccess ? 'قراءة/كتابة عشوائية متاحة' : 'وحدة التخزين لا تدعم الوصول العشوائي'}</div><button type="button" onClick={() => void handleDeleteExternalDisk()} disabled={busy !== null} className="p-2 text-red-700 disabled:opacity-40" aria-label="حذف القرص الخارجي"><Trash2 className="w-4 h-4" /></button></div>}
         <p className="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 leading-5">استخدم وحدة exFAT أو نظام ملفات يدعم الملفات الأكبر من 4GB. تأكد من وجود مساحة فارغة كافية. إنشاء الملف لا يعني أنه قابل للإقلاع بعد؛ محرك المحاكاة لم يُدمج بعد.</p>
       </section>
 
@@ -364,7 +364,7 @@ export const GharbVmPanel: React.FC = () => {
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
           {windowsIso?.selected ? <div className="space-y-1">
             <div className="font-bold text-slate-900 break-all" dir="ltr">{windowsIso.name}</div>
-            <div className="text-emerald-700">{windowsIso.readable ? 'تم حفظ صلاحية قراءة ISO' : 'صلاحية القراءة غير متاحة'}</div>
+            <div className="text-emerald-700">{windowsIso.readable && windowsIso.validated ? 'تم التحقق من توقيع ISO وصلاحية القراءة' : 'ISO لم يجتز الفحص البنيوي'}</div>
             {windowsIso.sizeBytes > 0 && <div className="text-xs text-slate-500">{formatBytes(windowsIso.sizeBytes)}</div>}
           </div> : <div className="text-slate-600">لم يتم اختيار ملف ISO.</div>}
         </div>
@@ -382,7 +382,9 @@ export const GharbVmPanel: React.FC = () => {
         engineReady={host?.engineReady === true}
         isoSelected={windowsIso?.selected === true}
         isoReadable={windowsIso?.readable === true}
+        isoValidated={windowsIso?.validated === true}
         diskSelected={externalDisk !== null}
+        diskRandomAccess={externalDisk?.randomAccess === true}
         diskSizeBytes={externalDisk?.sizeBytes ?? 0}
       />
 
