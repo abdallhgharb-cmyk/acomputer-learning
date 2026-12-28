@@ -107,7 +107,7 @@ jobs:
           done < <(find build/qemu-runtime -type l -print0)
           test -d build/qemu-runtime/lib
           test -s build/qemu-runtime/share/qemu/bios-256k.bin
-          readelf -h build/qemu-runtime/bin/qemu-system-x86_64 | grep -q 'AArch64'
+          readelf -h build/qemu-runtime/bin/qemu-system-x86_64 | grep 'AArch64' > /dev/null
           dpkg-deb -f "$DEB" Package Version Architecture Depends | tee build/qemu-package-control.txt
           curl --fail --location --retry 3 --retry-delay 2 "https://download.qemu.org/qemu-11.1.4.tar.xz" -o build/qemu-source/qemu-11.1.4.tar.xz
           printf '%s  %s\n' "2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458" "build/qemu-source/qemu-11.1.4.tar.xz" | sha256sum --check -
