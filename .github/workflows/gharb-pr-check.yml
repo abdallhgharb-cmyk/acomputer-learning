@@ -93,6 +93,18 @@ jobs:
             cp -a "$PREFIX/share/qemu" build/qemu-runtime/share/qemu
           fi
           tar -xzf native/termux-packages/build/gharb-qemu-runtime-libs.tar.gz -C build/qemu-runtime
+          # Java ZipInputStream cannot recreate Unix symlinks; materialize every runtime symlink as a real file.
+          while IFS= read -r -d '' link; do
+            target="$(readlink -e "$link")"
+            if [ -z "$target" ] || [ ! -f "$target" ]; then
+              echo "Unresolved QEMU runtime symlink: $link -> $(readlink "$link")" >&2
+              exit 1
+            fi
+            temp="${link}.gharb-resolved"
+            cp "$target" "$temp"
+            chmod --reference="$target" "$temp"
+            mv -f "$temp" "$link"
+          done < <(find build/qemu-runtime -type l -print0)
           test -d build/qemu-runtime/lib
           test -s build/qemu-runtime/share/qemu/bios-256k.bin
           readelf -h build/qemu-runtime/bin/qemu-system-x86_64 | grep -q 'AArch64'
