@@ -54,6 +54,15 @@ android {
             applicationIdSuffix ".gharbtesttouch"
             versionNameSuffix "-gharbtesttouch"
         }
+        diagnostic {
+            // Safe companion build: install beside the existing GHARB app without replacing its private data.
+            initWith debug
+            applicationIdSuffix ".gharbdiag"
+            versionNameSuffix "-gharbdiag"
+            resValue "string", "app_name", "GHARB Diagnostic"
+            resValue "string", "title_activity_main", "GHARB Diagnostic"
+            matchingFallbacks = ['debug']
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release
