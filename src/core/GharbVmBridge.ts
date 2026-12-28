@@ -23,6 +23,10 @@ export interface GharbExternalDriveStatus {
   treeId?: string;
 }
 
+export interface GharbIsoStatus { selected: boolean; name: string; sizeBytes: number; readable: boolean; }
+
+export interface GharbExternalDisk { uri: string; name: string; sizeBytes: number; format: 'raw'; location: 'external'; }
+
 export interface GharbDiskImage {
   id: string;
   name: string;
@@ -36,6 +40,10 @@ interface GharbVmNativePlugin {
   chooseExternalDrive(): Promise<GharbExternalDriveStatus>;
   getExternalDriveStatus(): Promise<GharbExternalDriveStatus>;
   forgetExternalDrive(): Promise<{ forgotten: boolean }>;
+  createExternalDiskImage(options: { sizeGiB: 32 | 64 }): Promise<{ disk: GharbExternalDisk; created: boolean }>;
+  chooseWindowsIso(): Promise<GharbIsoStatus>;
+  getWindowsIsoStatus(): Promise<GharbIsoStatus>;
+  forgetWindowsIso(): Promise<{ forgotten: boolean }>;
   listDiskImages(): Promise<{
     disks: GharbDiskImage[];
     availableBytes: number;
@@ -111,4 +119,24 @@ export async function getGharbExternalDriveStatus(): Promise<GharbExternalDriveS
 export async function forgetGharbExternalDrive(): Promise<{ forgotten: boolean }> {
   requireGharbVm();
   return GharbVmNative.forgetExternalDrive();
+}
+
+export async function createGharbExternalDiskImage(sizeGiB: 32 | 64): Promise<{ disk: GharbExternalDisk; created: boolean }> {
+  requireGharbVm();
+  return GharbVmNative.createExternalDiskImage({ sizeGiB });
+}
+
+export async function chooseGharbWindowsIso(): Promise<GharbIsoStatus> {
+  requireGharbVm();
+  return GharbVmNative.chooseWindowsIso();
+}
+
+export async function getGharbWindowsIsoStatus(): Promise<GharbIsoStatus> {
+  requireGharbVm();
+  return GharbVmNative.getWindowsIsoStatus();
+}
+
+export async function forgetGharbWindowsIso(): Promise<{ forgotten: boolean }> {
+  requireGharbVm();
+  return GharbVmNative.forgetWindowsIso();
 }
