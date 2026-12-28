@@ -66,6 +66,7 @@ jobs:
           file "$BIN" | tee build/qemu-binary-file.txt
           readelf -h "$BIN" | tee build/qemu-binary-elf.txt
           readelf -h "$BIN" | grep -q 'AArch64'
+          readelf -d "$BIN" | tee build/qemu-binary-needed.txt
           dpkg-deb -f "$DEB" Package Version Architecture Depends | tee build/qemu-package-control.txt
           dpkg-deb -f "$DEB" Architecture | grep -qx 'aarch64'
           cp "$DEB" build/gharb-qemu-android-arm64.deb
@@ -81,6 +82,10 @@ jobs:
           License: GPL-2.0; preserve corresponding source and notices when distributing
           EOF
           sha256sum build/gharb-qemu-android-arm64.deb | tee build/SHA256SUMS.txt
+          mkdir -p build/source
+          curl --fail --location --retry 3 --retry-delay 2 "https://download.qemu.org/qemu-11.1.4.tar.xz" -o build/source/qemu-11.1.4.tar.xz
+          printf '%s  %s\n' "$QEMU_SOURCE_SHA256" "build/source/qemu-11.1.4.tar.xz" | sha256sum --check -
+          cp -a native/termux-packages/packages/qemu-system-x86-64-headless build/source/termux-qemu-package-recipe
 
       - name: Upload QEMU ARM64 build candidate
         uses: actions/upload-artifact@v4
@@ -93,5 +98,7 @@ jobs:
             build/qemu-binary-file.txt
             build/qemu-binary-elf.txt
             build/qemu-package-control.txt
+            build/qemu-binary-needed.txt
+            build/source/
           if-no-files-found: error
           retention-days: 30
