@@ -66,7 +66,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug assembleDiagnostic
 
       - name: Verify APK package and signature
         run: |
@@ -80,6 +80,13 @@ jobs:
         with:
           name: gharb-touchscreen-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload safe GHARB diagnostic companion APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gharb-diagnostic-debug-apk
+          path: android/app/build/outputs/apk/diagnostic/app-diagnostic.apk
           retention-days: 30
 
       - name: Report artifact scope
