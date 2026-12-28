@@ -17,6 +17,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.RandomAccessFile
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
@@ -559,11 +560,12 @@ class GharbVmPlugin : Plugin() {
         val firmwareDirectory = File(root, "share/qemu")
         val firmware = File(firmwareDirectory, "bios-256k.bin")
         val vapicRom = File(firmwareDirectory, "kvmvapic.bin")
+        val vgaFirmware = File(firmwareDirectory, "vgabios-stdvga.bin")
         val vncKeymap = File(firmwareDirectory, "keymaps/en-us")
         val libraries = File(root, "lib")
         return qemuEnginePreferences().getBoolean("ready", false) &&
             executable.isFile && executable.canExecute() &&
-            firmware.isFile && vapicRom.isFile && vncKeymap.isFile && libraries.isDirectory
+            firmware.isFile && vapicRom.isFile && vgaFirmware.isFile && vncKeymap.isFile && libraries.isDirectory
     }
 
     private fun extractQemuRuntime(destination: File) {
@@ -598,12 +600,13 @@ class GharbVmPlugin : Plugin() {
             val firmwareDirectory = File(staging, "share/qemu")
             val firmware = File(firmwareDirectory, "bios-256k.bin")
             val vapicRom = File(firmwareDirectory, "kvmvapic.bin")
+            val vgaFirmware = File(firmwareDirectory, "vgabios-stdvga.bin")
             val vncKeymap = File(firmwareDirectory, "keymaps/en-us")
             val libraries = File(staging, "lib")
-            if (!executable.isFile || !firmware.isFile || !vapicRom.isFile ||
+            if (!executable.isFile || !firmware.isFile || !vapicRom.isFile || !vgaFirmware.isFile ||
                 !vncKeymap.isFile || !libraries.isDirectory) {
                 throw IllegalStateException(
-                    "The QEMU runtime archive is missing required BIOS/ROM files, the en-us VNC keymap or libraries."
+                    "The QEMU runtime archive is missing required BIOS/VGA ROM files, the en-us VNC keymap or libraries."
                 )
             }
             if (!executable.setExecutable(true, false) || !executable.canExecute()) {
@@ -664,13 +667,13 @@ class GharbVmPlugin : Plugin() {
                     socket.soTimeout = 2500
                     socket.connect(InetSocketAddress("127.0.0.1", port), 1000)
                     val request = (
-                        "GET / HTTP/1.1\\r\\n" +
-                        "Host: 127.0.0.1:$port\\r\\n" +
-                        "Upgrade: websocket\\r\\n" +
-                        "Connection: Upgrade\\r\\n" +
-                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n" +
-                        "Sec-WebSocket-Version: 13\\r\\n" +
-                        "Origin: http://localhost\\r\\n\\r\\n"
+                        "GET / HTTP/1.1\r\n" +
+                        "Host: 127.0.0.1:$port\r\n" +
+                        "Upgrade: websocket\r\n" +
+                        "Connection: Upgrade\r\n" +
+                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+                        "Sec-WebSocket-Version: 13\r\n" +
+                        "Origin: http://localhost\r\n\r\n"
                     ).toByteArray(Charsets.US_ASCII)
                     socket.getOutputStream().write(request)
                     socket.getOutputStream().flush()
@@ -692,7 +695,7 @@ class GharbVmPlugin : Plugin() {
                         throw IllegalStateException("VNC WebSocket upgrade was rejected: ${headers.lineSequence().firstOrNull().orEmpty()}")
                     }
 
-                    val input = socket.getInputStream()
+                    val input = DataInputStream(socket.getInputStream())
                     val first = input.read()
                     val second = input.read()
                     if (first < 0 || second < 0) throw IllegalStateException("No RFB banner arrived after WebSocket upgrade.")
@@ -1112,11 +1115,11 @@ class GharbVmPlugin : Plugin() {
                     input.readFully(bytes)
                     String(bytes, Charsets.UTF_8)
                 }
-                "===== $label =====\\n${if (start > 0L) "[آخر 24KB من الملف]\\n" else ""}$content"
+                "===== $label =====\n${if (start > 0L) "[آخر 24KB من الملف]\n" else ""}$content"
             }
             call.resolve(JSObject().apply {
                 put("available", true)
-                put("content", sections.joinToString("\\n\\n"))
+                put("content", sections.joinToString("\n\n"))
                 put("truncated", truncated)
                 put("sizeBytes", totalBytes)
                 put("modifiedAt", modifiedAt)
