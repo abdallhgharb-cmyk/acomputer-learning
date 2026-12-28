@@ -1,0 +1,342 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+type Props = {
+  running: boolean;
+  port?: number;
+  onDisconnect?: () => void;
+};
+
+const keySym = (key: string): number | null => {
+  const known: Record<string, number> = {
+    Backspace: 0xff08, Tab: 0xff09, Enter: 0xff0d, Escape: 0xff1b,
+    Insert: 0xff63, Delete: 0xffff, Home: 0xff50, End: 0xff57,
+    PageUp: 0xff55, PageDown: 0xff56, ArrowLeft: 0xff51,
+    ArrowUp: 0xff52, ArrowRight: 0xff53, ArrowDown: 0xff54,
+    Shift: 0xffe1, Control: 0xffe3, Alt: 0xffe9, Meta: 0xffeb,
+    CapsLock: 0xffe5, ' ': 0x20,
+    F1: 0xffbe, F2: 0xffbf, F3: 0xffc0, F4: 0xffc1, F5: 0xffc2,
+    F6: 0xffc3, F7: 0xffc4, F8: 0xffc5, F9: 0xffc6, F10: 0xffc7,
+    F11: 0xffc8, F12: 0xffc9,
+  };
+  if (key in known) return known[key];
+  if (key.length === 1) return key.charCodeAt(0);
+  return null;
+};
+
+export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisconnect }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const dimensionsRef = useRef({ width: 0, height: 0 });
+  const pointerMaskRef = useRef(0);
+  const [status, setStatus] = useState('بانتظار تشغيل الآلة الافتراضية');
+  const [connected, setConnected] = useState(false);
+  const [screenSize, setScreenSize] = useState('');
+
+  useEffect(() => {
+    if (!running) {
+      setConnected(false);
+      setStatus('الآلة الافتراضية متوقفة');
+      return;
+    }
+
+    let disposed = false;
+    let handshake = 0;
+    let buffer = new Uint8Array(0);
+    const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+    socket.binaryType = 'arraybuffer';
+    socketRef.current = socket;
+
+    const send = (bytes: Uint8Array) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(bytes);
+    };
+    const take = (count: number): Uint8Array | null => {
+      if (buffer.length < count) return null;
+      const result = buffer.slice(0, count);
+      buffer = buffer.slice(count);
+      return result;
+    };
+    const requestFrame = (incremental = 1) => {
+      const { width, height } = dimensionsRef.current;
+      if (!width || !height) return;
+      const message = new Uint8Array(10);
+      const view = new DataView(message.buffer);
+      message[0] = 3;
+      message[1] = incremental;
+      view.setUint16(2, 0, false);
+      view.setUint16(4, 0, false);
+      view.setUint16(6, width, false);
+      view.setUint16(8, height, false);
+      send(message);
+    };
+    const setPixelFormatAndEncodings = () => {
+      const pixel = new Uint8Array(20);
+      const pv = new DataView(pixel.buffer);
+      pixel[0] = 0;
+      pixel[4] = 32;
+      pixel[5] = 24;
+      pixel[6] = 0;
+      pixel[7] = 1;
+      pv.setUint16(8, 255, false);
+      pv.setUint16(10, 255, false);
+      pv.setUint16(12, 255, false);
+      pixel[14] = 16;
+      pixel[15] = 8;
+      pixel[16] = 0;
+      send(pixel);
+
+      const encodings = new Uint8Array(8);
+      const ev = new DataView(encodings.buffer);
+      encodings[0] = 2;
+      ev.setUint16(2, 1, false);
+      ev.setInt32(4, 0, false); // Raw framebuffer rectangles.
+      send(encodings);
+    };
+    const serverInit = (message: Uint8Array) => {
+      const view = new DataView(message.buffer, message.byteOffset, message.byteLength);
+      const width = view.getUint16(0, false);
+      const height = view.getUint16(2, false);
+      dimensionsRef.current = { width, height };
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      setScreenSize(`${width} × ${height}`);
+      setConnected(true);
+      setStatus('متصل بشاشة GHARB');
+      setPixelFormatAndEncodings();
+      requestFrame(0);
+    };
+
+    const parseMessages = () => {
+      let keepParsing = true;
+      while (keepParsing && !disposed) {
+        if (handshake === 0) {
+          const version = take(12);
+          if (!version) return;
+          if (new TextDecoder().decode(version).slice(0, 3) !== 'RFB') {
+            setStatus('رد خادم العرض ليس بروتوكول RFB');
+            socket.close();
+            return;
+          }
+          send(new TextEncoder().encode('RFB 003.008\n'));
+          handshake = 1;
+        } else if (handshake === 1) {
+          const countBytes = take(1);
+          if (!countBytes) return;
+          const count = countBytes[0];
+          const types = take(count);
+          if (!types) {
+            buffer = new Uint8Array([...countBytes, ...buffer]);
+            return;
+          }
+          if (count === 0 || !types.includes(1)) {
+            setStatus('خادم VNC يطلب مصادقة غير مدعومة');
+            socket.close();
+            return;
+          }
+          send(new Uint8Array([1])); // Security type: None (loopback only).
+          handshake = 2;
+        } else if (handshake === 2) {
+          const result = take(4);
+          if (!result) return;
+          if (new DataView(result.buffer).getUint32(0, false) !== 0) {
+            setStatus('رفض خادم VNC اتصال العرض');
+            socket.close();
+            return;
+          }
+          send(new Uint8Array([1])); // Shared desktop session.
+          handshake = 3;
+        } else if (handshake === 3) {
+          const header = take(24);
+          if (!header) return;
+          const nameLength = new DataView(header.buffer).getUint32(20, false);
+          const name = take(nameLength);
+          if (!name) {
+            buffer = new Uint8Array([...header, ...buffer]);
+            return;
+          }
+          serverInit(header);
+          handshake = 4;
+        } else {
+          const messageType = buffer[0];
+          if (messageType === 0) {
+            if (buffer.length < 4) return;
+            const rectCount = new DataView(buffer.buffer, buffer.byteOffset).getUint16(2, false);
+            let offset = 4;
+            const rectangles: Array<{ x: number; y: number; width: number; height: number; bytes: Uint8Array }> = [];
+            let desktopSize: { width: number; height: number } | null = null;
+            for (let i = 0; i < rectCount; i++) {
+              if (buffer.length < offset + 12) return;
+              const view = new DataView(buffer.buffer, buffer.byteOffset + offset);
+              const x = view.getUint16(0, false);
+              const y = view.getUint16(2, false);
+              const width = view.getUint16(4, false);
+              const height = view.getUint16(6, false);
+              const encoding = view.getInt32(8, false);
+              offset += 12;
+              if (encoding === -223) {
+                desktopSize = { width, height };
+              } else if (encoding === 0) {
+                const bytesNeeded = width * height * 4;
+                if (buffer.length < offset + bytesNeeded) return;
+                rectangles.push({ x, y, width, height, bytes: buffer.slice(offset, offset + bytesNeeded) });
+                offset += bytesNeeded;
+              } else if (encoding !== -224) {
+                setStatus(`ترميز شاشة غير مدعوم: ${encoding}`);
+                socket.close();
+                return;
+              }
+            }
+            buffer = buffer.slice(offset);
+            if (desktopSize) {
+              dimensionsRef.current = desktopSize;
+              const canvas = canvasRef.current;
+              if (canvas) {
+                canvas.width = desktopSize.width;
+                canvas.height = desktopSize.height;
+              }
+              setScreenSize(`${desktopSize.width} × ${desktopSize.height}`);
+            }
+            const canvas = canvasRef.current;
+            const context = canvas?.getContext('2d');
+            if (context) {
+              for (const rect of rectangles) {
+                const rgba = new Uint8ClampedArray(rect.bytes.length);
+                for (let p = 0; p < rect.bytes.length; p += 4) {
+                  rgba[p] = rect.bytes[p + 2];
+                  rgba[p + 1] = rect.bytes[p + 1];
+                  rgba[p + 2] = rect.bytes[p];
+                  rgba[p + 3] = 255;
+                }
+                context.putImageData(new ImageData(rgba, rect.width, rect.height), rect.x, rect.y);
+              }
+            }
+            requestFrame(1);
+          } else if (messageType === 1) {
+            if (buffer.length < 6) return;
+            const colors = new DataView(buffer.buffer, buffer.byteOffset).getUint16(4, false);
+            const bytesNeeded = 6 + colors * 6;
+            if (buffer.length < bytesNeeded) return;
+            buffer = buffer.slice(bytesNeeded);
+          } else if (messageType === 2) {
+            buffer = buffer.slice(1); // Bell.
+          } else if (messageType === 3) {
+            if (buffer.length < 8) return;
+            const length = new DataView(buffer.buffer, buffer.byteOffset).getUint32(4, false);
+            if (buffer.length < 8 + length) return;
+            buffer = buffer.slice(8 + length);
+          } else {
+            setStatus(`رسالة RFB غير متوقعة: ${messageType}`);
+            socket.close();
+            return;
+          }
+        }
+      }
+    };
+
+    socket.onopen = () => setStatus('تم الاتصال بمنفذ شاشة GHARB، جارٍ التفاوض...');
+    socket.onmessage = event => {
+      if (disposed || !(event.data instanceof ArrayBuffer)) return;
+      const incoming = new Uint8Array(event.data);
+      const combined = new Uint8Array(buffer.length + incoming.length);
+      combined.set(buffer);
+      combined.set(incoming, buffer.length);
+      buffer = combined;
+      try { parseMessages(); } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'تعذّر تحليل تدفق شاشة VNC');
+        socket.close();
+      }
+    };
+    socket.onerror = () => setStatus('تعذّر الاتصال بشاشة VNC المحلية');
+    socket.onclose = () => {
+      if (!disposed) {
+        setConnected(false);
+        setStatus('انقطع اتصال شاشة GHARB');
+        onDisconnect?.();
+      }
+    };
+
+    return () => {
+      disposed = true;
+      socket.close();
+      socketRef.current = null;
+    };
+  }, [running, port, onDisconnect]);
+
+  const sendPointer = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    const socket = socketRef.current;
+    if (!canvas || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const { width, height } = dimensionsRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.max(0, Math.min(width - 1, Math.floor((event.clientX - rect.left) * width / rect.width)));
+    const y = Math.max(0, Math.min(height - 1, Math.floor((event.clientY - rect.top) * height / rect.height)));
+    const message = new Uint8Array(6);
+    const view = new DataView(message.buffer);
+    message[0] = 5;
+    message[1] = pointerMaskRef.current;
+    view.setUint16(2, x, false);
+    view.setUint16(4, y, false);
+    socket.send(message);
+  }, []);
+
+  const sendKey = useCallback((key: string, down: boolean) => {
+    const socket = socketRef.current;
+    const symbol = keySym(key);
+    if (!socket || socket.readyState !== WebSocket.OPEN || symbol === null) return;
+    const message = new Uint8Array(8);
+    const view = new DataView(message.buffer);
+    message[0] = 4;
+    message[1] = down ? 1 : 0;
+    view.setUint32(4, symbol, false);
+    socket.send(message);
+  }, []);
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-slate-950 p-3 sm:p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2 text-white">
+        <div>
+          <div className="font-bold">شاشة Windows الافتراضية</div>
+          <div className="text-xs text-slate-400 mt-1">{status}{screenSize ? ` · ${screenSize}` : ''}</div>
+        </div>
+        <span className={connected ? 'rounded-full bg-emerald-500/20 px-3 py-1 text-xs text-emerald-300' : 'rounded-full bg-amber-500/20 px-3 py-1 text-xs text-amber-200'}>
+          {connected ? 'متصل' : 'غير متصل'}
+        </span>
+      </div>
+      <div className="w-full overflow-auto rounded-lg bg-black touch-none">
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          aria-label="شاشة الكمبيوتر الافتراضي GHARB"
+          className="block max-w-full h-auto mx-auto outline-none touch-none"
+          onPointerDown={event => {
+            event.currentTarget.focus();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            pointerMaskRef.current = event.button === 2 ? 4 : 1;
+            sendPointer(event);
+          }}
+          onPointerMove={sendPointer}
+          onPointerUp={event => {
+            pointerMaskRef.current = 0;
+            sendPointer(event);
+          }}
+          onContextMenu={event => event.preventDefault()}
+          onKeyDown={event => {
+            if (keySym(event.key) !== null) {
+              event.preventDefault();
+              sendKey(event.key, true);
+            }
+          }}
+          onKeyUp={event => {
+            if (keySym(event.key) !== null) {
+              event.preventDefault();
+              sendKey(event.key, false);
+            }
+          }}
+        />
+      </div>
+      <p className="text-xs text-slate-400">المس الشاشة للتحكم بالفأرة، واضغط عليها ثم استخدم لوحة مفاتيح الهاتف أو لوحة مفاتيح Bluetooth. يدعم هذا العارض ترميز RFB الخام.</p>
+    </section>
+  );
+};
