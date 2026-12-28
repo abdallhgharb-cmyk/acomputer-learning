@@ -90,7 +90,7 @@ jobs:
           RECIPE="packages/qemu-system-x86-64-headless/build.sh"
           test -f "$RECIPE"
           grep -q 'TERMUX_PKG_VERSION="1:11.1.4"' "$RECIPE"
-          grep -q 'TERMUX_PKG_SHA256=2ec793f6eb71425797906837e05f7539df2ba580810d5bcbb06f2dc9b07458' "$RECIPE"
+          grep -q 'TERMUX_PKG_SHA256=2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458' "$RECIPE"
           grep -q 'x86_64-softmmu' "$RECIPE"
           echo "Termux recipe commit: $(git rev-parse HEAD)"
 
