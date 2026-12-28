@@ -25,6 +25,7 @@ const keySym = (key: string): number | null => {
 
 export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisconnect }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const keyboardInputRef = useRef<HTMLInputElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const dimensionsRef = useRef({ width: 0, height: 0 });
   const pointerMaskRef = useRef(0);
@@ -300,9 +301,12 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           <div className="font-bold">شاشة Windows الافتراضية</div>
           <div className="text-xs text-slate-400 mt-1">{status}{screenSize ? ` · ${screenSize}` : ''}</div>
         </div>
-        <span className={connected ? 'rounded-full bg-emerald-500/20 px-3 py-1 text-xs text-emerald-300' : 'rounded-full bg-amber-500/20 px-3 py-1 text-xs text-amber-200'}>
-          {connected ? 'متصل' : 'غير متصل'}
-        </span>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => keyboardInputRef.current?.focus()} disabled={!connected} className="rounded-lg bg-slate-700 px-3 py-2 text-xs text-white disabled:opacity-40">لوحة المفاتيح</button>
+          <span className={connected ? 'rounded-full bg-emerald-500/20 px-3 py-1 text-xs text-emerald-300' : 'rounded-full bg-amber-500/20 px-3 py-1 text-xs text-amber-200'}>
+            {connected ? 'متصل' : 'غير متصل'}
+          </span>
+        </div>
       </div>
       <div className="w-full overflow-auto rounded-lg bg-black touch-none">
         <canvas
@@ -312,6 +316,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           className="block max-w-full h-auto mx-auto outline-none touch-none"
           onPointerDown={event => {
             event.currentTarget.focus();
+            keyboardInputRef.current?.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
             pointerMaskRef.current = event.button === 2 ? 4 : 1;
             sendPointer(event);
@@ -336,7 +341,35 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           }}
         />
       </div>
-      <p className="text-xs text-slate-400">المس الشاشة للتحكم بالفأرة، واضغط عليها ثم استخدم لوحة مفاتيح الهاتف أو لوحة مفاتيح Bluetooth. يدعم هذا العارض ترميز RFB الخام.</p>
+      <input
+        ref={keyboardInputRef}
+        aria-label="إدخال لوحة مفاتيح Windows الافتراضية"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        className="h-px w-px opacity-0 absolute -z-10"
+        onKeyDown={event => {
+          if (keySym(event.key) !== null) {
+            event.preventDefault();
+            sendKey(event.key, true);
+          }
+        }}
+        onKeyUp={event => {
+          if (keySym(event.key) !== null) {
+            event.preventDefault();
+            sendKey(event.key, false);
+          }
+        }}
+        onChange={event => {
+          const value = event.currentTarget.value;
+          for (const character of value) {
+            sendKey(character, true);
+            sendKey(character, false);
+          }
+          event.currentTarget.value = '';
+        }}
+      />
+      <p className="text-xs text-slate-400">المس الشاشة للتحكم بالفأرة. اضغط زر لوحة المفاتيح لإظهار لوحة الهاتف، أو استخدم لوحة مفاتيح Bluetooth. يدعم هذا العارض ترميز RFB الخام.</p>
     </section>
   );
 };
