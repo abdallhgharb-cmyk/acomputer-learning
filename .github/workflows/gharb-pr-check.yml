@@ -112,7 +112,6 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 "https://download.qemu.org/qemu-11.1.4.tar.xz" -o build/qemu-source/qemu-11.1.4.tar.xz
           printf '%s  %s\n' "2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458" "build/qemu-source/qemu-11.1.4.tar.xz" | sha256sum --check -
           cp -a native/termux-packages/packages/qemu-system-x86-64-headless build/qemu-source/termux-qemu-package-recipe
-          cp -a native/termux-packages/packages/qemu-system-x86-64-headless build/qemu-source/termux-qemu-package-recipe
           (cd build/qemu-runtime && zip -q -r ../gharb-qemu-runtime.zip .)
           unzip -t build/gharb-qemu-runtime.zip
           sha256sum build/gharb-qemu-runtime.zip | tee build/gharb-qemu-runtime.sha256
@@ -182,7 +181,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "ndk;27.2.12479018" "cmake;3.22.1"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Install JavaScript dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
