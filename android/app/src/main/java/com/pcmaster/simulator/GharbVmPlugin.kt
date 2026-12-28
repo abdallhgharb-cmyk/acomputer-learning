@@ -924,7 +924,7 @@ class GharbVmPlugin : Plugin() {
         val maxRamMiB = (availableMiB - 1536).coerceIn(512, 3072)
         val maxCpuCores = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val prefs = vmConfigPreferences()
-        val ramMiB = (prefs.getInt("ram_mib", 1536)).coerceIn(512, maxRamMiB)
+        val ramMiB = (prefs.getInt("ram_mib", 2048)).coerceIn(512, maxRamMiB)
         val cpuCores = (prefs.getInt("cpu_cores", 2)).coerceIn(1, maxCpuCores)
         return JSObject().apply {
             put("ramMiB", ramMiB)
