@@ -606,10 +606,10 @@ class GharbVmPlugin : Plugin() {
         }
     }
 
-    private fun runQemuVersionCheck(root: File): String {
+    private fun runQemuCommand(root: File, vararg arguments: String): String {
         val executable = File(root, "bin/qemu-system-x86_64")
-        val log = File(root, "qemu-version-check.log")
-        val builder = ProcessBuilder(executable.absolutePath, "--version")
+        val log = File(root, "qemu-check-${arguments.joinToString("-").replace(Regex("[^a-zA-Z0-9_-]"), "_")}.log")
+        val builder = ProcessBuilder(listOf(executable.absolutePath) + arguments)
             .directory(root)
             .redirectErrorStream(true)
             .redirectOutput(log)
@@ -621,13 +621,29 @@ class GharbVmPlugin : Plugin() {
         val process = builder.start()
         if (!process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
             process.destroyForcibly()
-            throw IllegalStateException("QEMU did not finish its startup check within 20 seconds.")
+            throw IllegalStateException("QEMU command timed out: ${arguments.joinToString(" ")}")
         }
-        val output = if (log.isFile) log.readText().trim() else ""
-        if (process.exitValue() != 0 || !output.contains("QEMU emulator version")) {
-            throw IllegalStateException("The QEMU runtime failed its startup test: ${output.take(1200)}")
+        val output = if (log.isFile) log.readText() else ""
+        if (process.exitValue() != 0) {
+            throw IllegalStateException("QEMU command failed (${arguments.joinToString(" ")}): ${output.take(1200)}")
         }
-        return output.lineSequence().firstOrNull().orEmpty()
+        return output
+    }
+
+    private fun runQemuVersionCheck(root: File): String {
+        val version = runQemuCommand(root, "--version")
+        if (!version.contains("QEMU emulator version")) {
+            throw IllegalStateException("The QEMU executable did not report a valid version.")
+        }
+        val accelerators = runQemuCommand(root, "-accel", "help")
+        if (!accelerators.contains("tcg", ignoreCase = true)) {
+            throw IllegalStateException("The QEMU build does not report TCG as an available accelerator.")
+        }
+        val machines = runQemuCommand(root, "-machine", "help")
+        if (!machines.contains("pc", ignoreCase = true)) {
+            throw IllegalStateException("The QEMU build does not expose an x86 PC system machine.")
+        }
+        return version.lineSequence().firstOrNull().orEmpty()
     }
 
     @PluginMethod
