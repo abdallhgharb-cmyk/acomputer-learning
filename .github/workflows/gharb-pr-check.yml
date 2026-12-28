@@ -68,7 +68,7 @@ jobs:
             tar -czf - -C "$PREFIX" "${ITEMS[@]}"
           ' > build/gharb-qemu-runtime-libs.tar.gz
           test -s build/gharb-qemu-runtime-libs.tar.gz
-          tar -tzf build/gharb-qemu-runtime-libs.tar.gz | grep -q '^lib/'
+          tar -tzf build/gharb-qemu-runtime-libs.tar.gz | grep '^lib/' > /dev/null
       - name: Assemble self-contained GHARB QEMU runtime and corresponding source
         shell: bash
         run: |
