@@ -635,14 +635,42 @@ class GharbVmPlugin : Plugin() {
         if (!version.contains("QEMU emulator version")) {
             throw IllegalStateException("The QEMU executable did not report a valid version.")
         }
-        val accelerators = runQemuCommand(root, "-accel", "help")
-        if (!accelerators.contains("tcg", ignoreCase = true)) {
-            throw IllegalStateException("The QEMU build does not report TCG as an available accelerator.")
-        }
         val machines = runQemuCommand(root, "-machine", "help")
         if (!machines.contains("pc", ignoreCase = true)) {
             throw IllegalStateException("The QEMU build does not expose an x86 PC system machine.")
         }
+
+        val executable = File(root, "bin/qemu-system-x86_64")
+        val firmware = File(root, "share/qemu/bios-256k.bin")
+        val log = File(root, "qemu-tcg-smoke.log")
+        val builder = ProcessBuilder(
+            executable.absolutePath,
+            "-machine", "pc,accel=tcg",
+            "-cpu", "qemu64",
+            "-m", "256",
+            "-smp", "1",
+            "-display", "none",
+            "-nodefaults",
+            "-bios", firmware.absolutePath,
+            "-S",
+            "-no-reboot",
+            "-monitor", "none",
+            "-serial", "none",
+            "-parallel", "none"
+        ).directory(root).redirectErrorStream(true).redirectOutput(log)
+        val environment = builder.environment()
+        environment["LD_LIBRARY_PATH"] = File(root, "lib").absolutePath
+        environment["QEMU_DATADIR"] = File(root, "share/qemu").absolutePath
+        environment["HOME"] = context.filesDir.absolutePath
+        environment["TMPDIR"] = context.cacheDir.absolutePath
+        val smoke = builder.start()
+        val stayedAlive = !smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+        if (!stayedAlive) {
+            val output = if (log.isFile) log.readText() else ""
+            throw IllegalStateException("QEMU could not start an x86 PC using TCG: ${output.take(1200)}")
+        }
+        smoke.destroyForcibly()
+        smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
         return version.lineSequence().firstOrNull().orEmpty()
     }
 
