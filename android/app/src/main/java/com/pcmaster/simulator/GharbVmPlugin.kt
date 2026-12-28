@@ -16,6 +16,10 @@ import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.RandomAccessFile
+import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
@@ -651,6 +655,95 @@ class GharbVmPlugin : Plugin() {
         return output
     }
 
+    private fun verifyVncWebSocket(process: Process, port: Int) {
+        val deadline = System.currentTimeMillis() + 8000L
+        var lastError: Exception? = null
+        while (System.currentTimeMillis() < deadline && process.isAlive) {
+            try {
+                Socket().use { socket ->
+                    socket.soTimeout = 2500
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 1000)
+                    val request = (
+                        "GET / HTTP/1.1\\r\\n" +
+                        "Host: 127.0.0.1:$port\\r\\n" +
+                        "Upgrade: websocket\\r\\n" +
+                        "Connection: Upgrade\\r\\n" +
+                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n" +
+                        "Sec-WebSocket-Version: 13\\r\\n" +
+                        "Origin: http://localhost\\r\\n\\r\\n"
+                    ).toByteArray(Charsets.US_ASCII)
+                    socket.getOutputStream().write(request)
+                    socket.getOutputStream().flush()
+
+                    val response = ByteArrayOutputStream()
+                    val terminator = byteArrayOf(13, 10, 13, 10)
+                    while (response.size() < 8192) {
+                        val next = socket.getInputStream().read()
+                        if (next < 0) throw IllegalStateException("VNC closed during WebSocket upgrade.")
+                        response.write(next)
+                        val bytes = response.toByteArray()
+                        val n = bytes.size
+                        if (n >= 4 && bytes[n - 4] == terminator[0] &&
+                            bytes[n - 3] == terminator[1] && bytes[n - 2] == terminator[2] &&
+                            bytes[n - 1] == terminator[3]) break
+                    }
+                    val headers = String(response.toByteArray(), Charsets.US_ASCII)
+                    if (!headers.startsWith("HTTP/1.1 101") && !headers.startsWith("HTTP/1.0 101")) {
+                        throw IllegalStateException("VNC WebSocket upgrade was rejected: ${headers.lineSequence().firstOrNull().orEmpty()}")
+                    }
+
+                    val input = socket.getInputStream()
+                    val first = input.read()
+                    val second = input.read()
+                    if (first < 0 || second < 0) throw IllegalStateException("No RFB banner arrived after WebSocket upgrade.")
+                    val opcode = first and 0x0f
+                    if (opcode != 2 && opcode != 0) {
+                        throw IllegalStateException("VNC WebSocket sent an unexpected frame opcode: $opcode")
+                    }
+                    var length = second and 0x7f
+                    if (length == 126) {
+                        val high = input.read()
+                        val low = input.read()
+                        if (high < 0 || low < 0) throw IllegalStateException("Truncated VNC WebSocket frame.")
+                        length = (high shl 8) or low
+                    } else if (length == 127) {
+                        throw IllegalStateException("Unexpected oversized initial VNC frame.")
+                    }
+                    val masked = (second and 0x80) != 0
+                    val mask = if (masked) ByteArray(4).also { input.readFully(it) } else null
+                    if (length < 12 || length > 4096) {
+                        throw IllegalStateException("Unexpected RFB banner frame length: $length")
+                    }
+                    val payload = ByteArray(length)
+                    input.readFully(payload)
+                    if (mask != null) for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+                    val banner = String(payload, 0, 12, Charsets.US_ASCII)
+                    if (!banner.startsWith("RFB 003.")) {
+                        throw IllegalStateException("VNC WebSocket did not return an RFB protocol banner.")
+                    }
+                    return
+                }
+            } catch (error: Exception) {
+                lastError = error
+                Thread.sleep(250)
+            }
+        }
+        throw IllegalStateException("Timed out waiting for a valid VNC WebSocket/RFB banner.", lastError)
+    }
+
+    private fun qemuRuntimeAssetSha256(): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        context.assets.open("gharb-qemu-runtime.zip").use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+    }
+
     private fun runQemuVersionCheck(root: File): String {
         val version = runQemuCommand(root, "--version")
         if (!version.contains("QEMU emulator version")) {
@@ -662,11 +755,16 @@ class GharbVmPlugin : Plugin() {
         }
 
         val executable = File(root, "bin/qemu-system-x86_64")
-        val firmware = File(root, "share/qemu/bios-256k.bin")
+        val firmwareDirectory = File(root, "share/qemu")
+        val firmware = File(firmwareDirectory, "bios-256k.bin")
+        val vgaFirmware = File(firmwareDirectory, "vgabios-stdvga.bin")
         val log = File(root, "qemu-tcg-smoke.log")
         val linker = File("/system/bin/linker64")
         if (!linker.canExecute()) {
             throw IllegalStateException("Android 64-bit system linker is unavailable.")
+        }
+        if (!vgaFirmware.isFile) {
+            throw IllegalStateException("QEMU runtime is missing the standard VGA BIOS (vgabios-stdvga.bin).")
         }
         val builder = ProcessBuilder(
             linker.absolutePath,
@@ -676,11 +774,12 @@ class GharbVmPlugin : Plugin() {
             "-m", "256",
             "-smp", "1",
             "-display", "none",
-            "-nodefaults",
-            // Set the runtime data directory explicitly for BIOS/ROM and VNC keymaps.
-            "-L", File(root, "share/qemu").absolutePath,
+            // Do not use -nodefaults or -S here: this test must execute the BIOS
+            // with a real VGA device, not merely keep a headless process alive.
+            "-vga", "std",
+            "-k", "en-us",
+            "-L", firmwareDirectory.absolutePath,
             "-bios", firmware.absolutePath,
-            "-S",
             "-no-reboot",
             "-monitor", "none",
             "-serial", "none",
@@ -689,22 +788,22 @@ class GharbVmPlugin : Plugin() {
         ).directory(root).redirectErrorStream(true).redirectOutput(log)
         val environment = builder.environment()
         environment["LD_LIBRARY_PATH"] = File(root, "lib").absolutePath
-        environment["QEMU_DATADIR"] = File(root, "share/qemu").absolutePath
+        environment["QEMU_DATADIR"] = firmwareDirectory.absolutePath
         environment["HOME"] = context.filesDir.absolutePath
         environment["TMPDIR"] = context.cacheDir.absolutePath
         val smoke = builder.start()
         val stayedAlive = !smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
         if (!stayedAlive) {
             val output = if (log.isFile) log.readText() else ""
-            throw IllegalStateException("QEMU could not start an x86 PC using TCG/VNC: ${output.take(1200)}")
+            throw IllegalStateException("QEMU could not boot the x86 PC using TCG/VGA: ${output.take(1200)}")
         }
         try {
-            java.net.Socket().use { socket ->
-                socket.connect(java.net.InetSocketAddress("127.0.0.1", 5700), 2500)
-            }
+            verifyVncWebSocket(smoke, 5700)
         } catch (error: Exception) {
             smoke.destroyForcibly()
-            throw IllegalStateException("QEMU started the x86 PC but its local VNC WebSocket port did not open: ${error.message}")
+            smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+            val output = if (log.isFile) log.readText().takeLast(2400) else ""
+            throw IllegalStateException("QEMU BIOS/VGA started, but the VNC WebSocket/RFB handshake failed: ${error.message}. ${output}")
         }
         smoke.destroyForcibly()
         smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -729,13 +828,18 @@ class GharbVmPlugin : Plugin() {
             try {
                 val runtime = qemuRuntimeDirectory()
                 val executable = File(runtime, "bin/qemu-system-x86_64")
-                if (!isQemuEngineReady() || !executable.isFile) {
+                val assetSha256 = qemuRuntimeAssetSha256()
+                val installedSha256 = qemuEnginePreferences().getString("runtime_sha256", null)
+                // A newer APK may contain a corrected QEMU bundle. Re-extract only
+                // the engine directory when its asset hash changes; disks and ISO stay untouched.
+                if (!isQemuEngineReady() || !executable.isFile || installedSha256 != assetSha256) {
                     extractQemuRuntime(runtime)
                 }
                 val version = runQemuVersionCheck(runtime)
                 qemuEnginePreferences().edit()
                     .putBoolean("ready", true)
                     .putString("version", version)
+                    .putString("runtime_sha256", assetSha256)
                     .apply()
                 call.resolve(JSObject().apply {
                     put("ready", true)
@@ -974,39 +1078,51 @@ class GharbVmPlugin : Plugin() {
 
     @PluginMethod
     fun getWindowsVmLog(call: PluginCall) {
-        val logFile = File(context.filesDir, "gharb/logs/windows-vm.log")
-        if (!logFile.isFile) {
-            call.resolve(JSObject().apply {
-                put("available", false)
-                put("content", "لم يُنشأ سجل تشغيل Windows بعد. شغّل محاولة واحدة ثم اضغط قراءة السجل.")
-                put("truncated", false)
-                put("sizeBytes", 0L)
-                put("modifiedAt", 0L)
-            })
-            return
-        }
-
+        val logs = listOf(
+            "سجل فحص محرك QEMU (يحتوي خطأ ROM/BIOS إن حدث أثناء التجهيز)" to
+                File(context.filesDir, "gharb/runtime/qemu-tcg-smoke.log"),
+            "سجل تشغيل Windows" to
+                File(context.filesDir, "gharb/logs/windows-vm.log")
+        )
         try {
-            // Read only the tail so a long-running QEMU log cannot exhaust WebView memory.
-            val maxBytes = 48L * 1024L
-            val totalBytes = logFile.length()
-            val start = (totalBytes - maxBytes).coerceAtLeast(0L)
-            val content = RandomAccessFile(logFile, "r").use { input ->
-                input.seek(start)
-                val length = (totalBytes - start).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                val bytes = ByteArray(length)
-                input.readFully(bytes)
-                String(bytes, Charsets.UTF_8)
+            val maxBytesPerLog = 24L * 1024L
+            val availableLogs = logs.filter { it.second.isFile }
+            if (availableLogs.isEmpty()) {
+                call.resolve(JSObject().apply {
+                    put("available", false)
+                    put("content", "لا توجد سجلات بعد. اضغط تجهيز محرك QEMU أولاً؛ سنعرض هنا سجل فحص BIOS/VGA وسجل تشغيل Windows.")
+                    put("truncated", false)
+                    put("sizeBytes", 0L)
+                    put("modifiedAt", 0L)
+                })
+                return
+            }
+            var totalBytes = 0L
+            var truncated = false
+            var modifiedAt = 0L
+            val sections = availableLogs.map { (label, logFile) ->
+                totalBytes += logFile.length()
+                modifiedAt = maxOf(modifiedAt, logFile.lastModified())
+                val start = (logFile.length() - maxBytesPerLog).coerceAtLeast(0L)
+                if (start > 0L) truncated = true
+                val content = RandomAccessFile(logFile, "r").use { input ->
+                    input.seek(start)
+                    val length = (logFile.length() - start).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val bytes = ByteArray(length)
+                    input.readFully(bytes)
+                    String(bytes, Charsets.UTF_8)
+                }
+                "===== $label =====\\n${if (start > 0L) "[آخر 24KB من الملف]\\n" else ""}$content"
             }
             call.resolve(JSObject().apply {
                 put("available", true)
-                put("content", content)
-                put("truncated", start > 0L)
+                put("content", sections.joinToString("\\n\\n"))
+                put("truncated", truncated)
                 put("sizeBytes", totalBytes)
-                put("modifiedAt", logFile.lastModified())
+                put("modifiedAt", modifiedAt)
             })
         } catch (error: Exception) {
-            call.reject("تعذّرت قراءة سجل QEMU: ${error.message}")
+            call.reject("تعذّرت قراءة سجلات QEMU: ${error.message}")
         }
     }
 
