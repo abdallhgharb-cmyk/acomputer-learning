@@ -5,6 +5,9 @@ import { getGharbVmConfig, setGharbVmConfig, type GharbVmConfig } from '../../co
 type Props = {
   nativeAvailable: boolean;
   engineReady: boolean;
+  engineBundleAvailable: boolean;
+  preparingEngine: boolean;
+  onPrepareEngine: () => void;
   installActionAvailable: boolean;
   isoSelected: boolean;
   isoReadable: boolean;
@@ -15,7 +18,7 @@ type Props = {
 };
 
 export const GharbInstallWizard: React.FC<Props> = ({
-  nativeAvailable, engineReady, installActionAvailable, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes,
+  nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes,
 }) => {
   const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 1536, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
   const [savedConfig, setSavedConfig] = useState({ ramMiB: 1536, cpuCores: 2 });
@@ -80,6 +83,10 @@ export const GharbInstallWizard: React.FC<Props> = ({
         <div className={isoSelected && isoReadable ? 'text-emerald-700' : 'text-amber-700'}>{isoSelected && isoReadable && isoValidated ? '✓ ملف ISO اجتاز فحص التوقيع البنيوي' : '• اختر Windows ISO واجتز فحص التوقيع أولاً'}</div>
         <div className={diskReady ? 'text-emerald-700' : 'text-amber-700'}>{diskReady ? '✓ قرص خارجي 32GB أو أكبر ويدعم الوصول العشوائي' : '• نحتاج قرصاً 32GB على الأقل ويدعم القراءة/الكتابة العشوائية'}</div>
         <div className={engineReady ? 'text-emerald-700' : 'text-amber-700'}>{engineReady ? '✓ محرك المحاكاة متاح' : '• محرك x86-64/TCG لم يجتز اختبار الجاهزية بعد'}</div>
+        <div className="text-xs text-slate-500">{engineBundleAvailable ? 'حزمة QEMU موجودة داخل APK؛ لم تُجرّب بعد.' : 'حزمة QEMU الأصلية لم تُضمّن في APK بعد.'}</div>
+        <button type="button" onClick={onPrepareEngine} disabled={!nativeAvailable || !engineBundleAvailable || engineReady || preparingEngine} className="w-full rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-sky-800 disabled:opacity-40">
+          {preparingEngine ? 'جارٍ استخراج واختبار QEMU...' : engineReady ? 'محرك QEMU اجتاز اختبار التشغيل' : 'تجهيز واختبار محرك QEMU'}
+        </button>
       </div>
 
       <button type="button" disabled={!canInstall || busy} title={!engineReady ? 'محرك TCG لم يجتز اختبار الجاهزية' : !installActionAvailable ? 'وظيفة تشغيل التثبيت الأصلية لم تُدمج بعد' : resourcesDirty ? 'احفظ إعدادات الذاكرة والأنوية أولاً' : undefined} className="w-full min-h-14 rounded-xl bg-indigo-700 text-white font-black flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed">
