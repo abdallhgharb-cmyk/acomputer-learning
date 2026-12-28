@@ -11,9 +11,7 @@ import android.os.Build
 import android.os.IBinder
 
 /**
- * Kotlin notification channel uses the Java setter to avoid property reassignment.
  * Keeps the GHARB virtual machine process alive while Windows setup is in progress.
- * The service displays an ongoing notification while a guest is running.
  */
 class GharbVmForegroundService : Service() {
     companion object {
@@ -48,7 +46,7 @@ class GharbVmForegroundService : Service() {
             this,
             7311,
             Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
