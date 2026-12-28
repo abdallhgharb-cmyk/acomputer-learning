@@ -940,7 +940,9 @@ class GharbVmPlugin : Plugin() {
                     val isoPfd = context.contentResolver.openFileDescriptor(isoUri, "r")
                         ?: throw IllegalStateException("تعذّرت قراءة ملف Windows ISO.")
                     isoFd = isoPfd.use { descriptor ->
-                        android.system.Os.lseek(descriptor.fileDescriptor, 32768L, android.system.OsConstants.SEEK_SET)
+                        // QEMU's fdset duplicates this already-open SAF descriptor. Keep its
+                        // shared file offset at byte zero so the ISO is read from its volume start.
+                        android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
                         descriptor.detachFd()
                     }
                     intArrayOf(diskFd, isoFd)
@@ -967,7 +969,10 @@ class GharbVmPlugin : Plugin() {
                     "-bios", firmware.absolutePath,
                     "-vga", "std",
                     "-k", "en-us",
-                    "-drive", "file=/proc/self/fd/$diskFd,if=ide,format=raw,cache=writeback",
+                    // Use QEMU's pre-opened fdset backend instead of reopening SAF paths via
+                    // /proc/self/fd. Android's document-provider permissions may reject that reopen.
+                    "-add-fd", "fd=$diskFd,set=1",
+                    "-drive", "file=/dev/fdset/1,if=ide,format=raw,cache=writeback",
                     "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
                     "-display", "none",
                     "-rtc", "base=localtime",
@@ -982,8 +987,11 @@ class GharbVmPlugin : Plugin() {
                     "-parallel", "none"
                 )
                 if (installMode) {
-                    args.add("-cdrom")
-                    args.add("/proc/self/fd/$isoFd")
+                    // QEMU takes a duplicate of the inherited, already-authorized SAF descriptor.
+                    args.add("-add-fd")
+                    args.add("fd=$isoFd,set=2")
+                    args.add("-drive")
+                    args.add("file=/dev/fdset/2,if=ide,index=2,media=cdrom,readonly=on")
                 }
 
                 val logDirectory = File(context.filesDir, "gharb/logs")
