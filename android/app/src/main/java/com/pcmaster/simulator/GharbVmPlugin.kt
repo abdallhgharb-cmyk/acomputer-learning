@@ -336,13 +336,61 @@ class GharbVmPlugin : Plugin() {
                 android.system.Os.fsync(pfd.fileDescriptor)
             }
             val resultUri = diskUri
+            val resultName = queryDocumentName(resultUri)
+            prefs.edit()
+                .putString("external_disk_uri", resultUri.toString())
+                .putString("external_disk_name", resultName)
+                .putLong("external_disk_size", sizeGiB.toLong() * 1024L * 1024L * 1024L)
+                .apply()
             call.resolve(JSObject().apply {
-                put("disk", externalDiskJson(resultUri, queryDocumentName(resultUri), sizeGiB.toLong() * 1024L * 1024L * 1024L))
+                put("disk", externalDiskJson(resultUri, resultName, sizeGiB.toLong() * 1024L * 1024L * 1024L))
                 put("created", true)
             })
         } catch (error: Exception) {
             try { diskUri?.let { DocumentsContract.deleteDocument(context.contentResolver, it) } } catch (_: Exception) {}
             call.reject("Could not create a ${sizeGiB} GiB file on this USB / SSD. Use exFAT or a filesystem supporting files larger than 4 GiB. Details: ${error.message}")
+        }
+    }
+
+
+    @PluginMethod
+    fun getExternalDiskStatus(call: PluginCall) {
+        val prefs = externalDrivePreferences()
+        val raw = prefs.getString("external_disk_uri", null)
+        val uri = try { raw?.let { Uri.parse(it) } } catch (_: Exception) { null }
+        val name = prefs.getString("external_disk_name", "") ?: ""
+        val size = prefs.getLong("external_disk_size", -1L)
+        val exists = try {
+            uri != null && context.contentResolver.query(
+                uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null
+            )?.use { it.moveToFirst() } == true
+        } catch (_: Exception) { false }
+        call.resolve(JSObject().apply {
+            put("selected", exists)
+            put("name", name)
+            put("sizeBytes", size)
+            put("uri", if (exists) uri.toString() else "")
+        })
+    }
+
+    @PluginMethod
+    fun deleteExternalDiskImage(call: PluginCall) {
+        val prefs = externalDrivePreferences()
+        val raw = prefs.getString("external_disk_uri", null)
+        val uri = try { raw?.let { Uri.parse(it) } } catch (_: Exception) { null }
+        if (uri == null) {
+            call.reject("No GHARB external disk is registered.")
+            return
+        }
+        try {
+            if (!DocumentsContract.deleteDocument(context.contentResolver, uri)) {
+                call.reject("The USB provider could not delete the disk file.")
+                return
+            }
+            prefs.edit().remove("external_disk_uri").remove("external_disk_name").remove("external_disk_size").apply()
+            call.resolve(JSObject().apply { put("deleted", true) })
+        } catch (error: Exception) {
+            call.reject("Could not delete the external disk: ${error.message}")
         }
     }
 
