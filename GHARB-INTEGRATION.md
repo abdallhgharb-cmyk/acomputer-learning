@@ -23,13 +23,14 @@ This document tracks the first integration slice of GHARB into PC MASTER / Learn
 6. Android Storage Access Framework flow to select a USB/SSD folder, persist its read/write permission, display its status, and release the permission when the user disconnects it.
 7. TypeScript bridge and GHARB UI for external-drive selection.
 8. Create a 32/64 GiB RAW disk file under the selected USB/SSD folder using Android SAF and a file descriptor.
-9. Select a Windows ISO from local or external storage and persist read permission for later engine integration.
+9. Persist external disk metadata, restore its status after app restart, and provide confirmed deletion.
+10. Select a Windows ISO from local or external storage and persist read permission for later engine integration.
 
 ## Important limitation
 
 A RAW disk image is only a storage container. It is not a bootable Windows installation by itself. This branch does **not** contain a guest CPU emulator, UEFI firmware, virtual chipset, interrupt controller, display adapter, block-device driver, network adapter, or Windows ISO installer flow. Windows cannot boot yet.
 
-The external-drive selection is only a permission and mount-point foundation: it now supports creating a RAW container file on the selected USB/SSD and selecting a Windows ISO, but it still does not expose a block device to a guest or connect an emulation engine. These are file-management foundations, not a bootable virtual machine. The existing RAW containers remain private to the app. The next engineering milestone is to integrate an actual ARM64-hosted x86/x86-64 TCG engine, then add UEFI and the minimum virtual devices. For the Redmi 14C, x86-64 Windows would require software instruction translation unless a suitable hardware virtualization path is proven on the device. Performance must be measured on the actual phone.
+The external-drive selection is only a permission and mount-point foundation: it now supports creating a RAW container file on the selected USB/SSD and selecting a Windows ISO, but it still does not expose a block device to a guest or connect an emulation engine. These are file-management foundations, not a bootable virtual machine. A selected ISO URI and USB disk URI are not yet passed to an emulator process. The existing RAW containers remain private to the app. The next engineering milestone is to integrate an actual ARM64-hosted x86/x86-64 TCG engine, then add UEFI and the minimum virtual devices. For the Redmi 14C, x86-64 Windows would require software instruction translation unless a suitable hardware virtualization path is proven on the device. Performance must be measured on the actual phone.
 
 ## Storage and data safety
 
