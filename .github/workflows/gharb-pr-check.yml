@@ -76,6 +76,14 @@ jobs:
           PREFIX="build/qemu-package/data/data/com.termux/files/usr"
           test -x "$PREFIX/bin/qemu-system-x86_64"
           install -D -m 0755 "$PREFIX/bin/qemu-system-x86_64" build/qemu-runtime/bin/qemu-system-x86_64
+          if [ -d "$PREFIX/lib" ]; then
+            mkdir -p build/qemu-runtime/lib
+            cp -a "$PREFIX/lib/." build/qemu-runtime/lib/
+          fi
+          if [ -d "$PREFIX/libexec/qemu" ]; then
+            mkdir -p build/qemu-runtime/libexec
+            cp -a "$PREFIX/libexec/qemu" build/qemu-runtime/libexec/
+          fi
           if [ -d "$PREFIX/share/qemu" ]; then
             mkdir -p build/qemu-runtime/share
             cp -a "$PREFIX/share/qemu" build/qemu-runtime/share/qemu
@@ -87,6 +95,7 @@ jobs:
           dpkg-deb -f "$DEB" Package Version Architecture Depends | tee build/qemu-package-control.txt
           curl --fail --location --retry 3 --retry-delay 2 "https://download.qemu.org/qemu-11.1.4.tar.xz" -o build/qemu-source/qemu-11.1.4.tar.xz
           printf '%s  %s\n' "2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458" "build/qemu-source/qemu-11.1.4.tar.xz" | sha256sum --check -
+          cp -a native/termux-packages/packages/qemu-system-x86-64-headless build/qemu-source/termux-qemu-package-recipe
           cp -a native/termux-packages/packages/qemu-system-x86-64-headless build/qemu-source/termux-qemu-package-recipe
           (cd build/qemu-runtime && zip -q -r ../gharb-qemu-runtime.zip .)
           unzip -t build/gharb-qemu-runtime.zip
