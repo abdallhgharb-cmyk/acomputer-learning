@@ -29,7 +29,7 @@ class GharbVmForegroundService : Service() {
                 "GHARB Virtual PC",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps the GHARB Windows virtual machine running."
+                setDescription("Keeps the GHARB Windows virtual machine running.")
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
