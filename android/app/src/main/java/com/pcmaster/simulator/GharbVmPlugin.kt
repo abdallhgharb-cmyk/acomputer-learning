@@ -827,24 +827,32 @@ class GharbVmPlugin : Plugin() {
             throw IllegalStateException("Android 64-bit system linker is unavailable for the fdset test.")
         }
 
-        val probe = File(context.cacheDir, "gharb-fdset-smoke-${System.currentTimeMillis()}.img")
+        val probeSuffix = System.currentTimeMillis()
+        val probeDisk = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-disk.img")
+        val probeIso = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-cdrom.iso")
         val log = File(root, "qemu-fdset-smoke.log")
         var probeDiskFd = -1
         var probeIsoFd = -1
         var logFd = -1
         var pid = -1
         try {
-            RandomAccessFile(probe, "rw").use { image ->
+            RandomAccessFile(probeDisk, "rw").use { image ->
                 image.setLength(4L * 1024L * 1024L)
                 image.fd.sync()
             }
+            RandomAccessFile(probeIso, "rw").use { image ->
+                image.setLength(4L * 1024L * 1024L)
+                image.seek(32768L)
+                image.write(byteArrayOf(1) + "CD001".toByteArray(Charsets.US_ASCII) + byteArrayOf(1))
+                image.fd.sync()
+            }
             val probeDiskDescriptor = android.os.ParcelFileDescriptor.open(
-                probe,
+                probeDisk,
                 android.os.ParcelFileDescriptor.MODE_READ_WRITE
             )
             probeDiskFd = probeDiskDescriptor.use { it.detachFd() }
             val probeIsoDescriptor = android.os.ParcelFileDescriptor.open(
-                probe,
+                probeIso,
                 android.os.ParcelFileDescriptor.MODE_READ_ONLY
             )
             probeIsoFd = probeIsoDescriptor.use { it.detachFd() }
@@ -932,7 +940,8 @@ class GharbVmPlugin : Plugin() {
             try {
                 if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close()
             } catch (_: Exception) {}
-            probe.delete()
+            probeDisk.delete()
+            probeIso.delete()
         }
     }
 
