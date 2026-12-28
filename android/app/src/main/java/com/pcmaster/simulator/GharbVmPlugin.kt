@@ -848,6 +848,13 @@ class GharbVmPlugin : Plugin() {
                     throw IllegalStateException("توقف QEMU أثناء الإقلاع الأولي (code $immediateExit): $log")
                 }
 
+                val keepAliveIntent = Intent(context, GharbVmForegroundService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(keepAliveIntent)
+                } else {
+                    context.startService(keepAliveIntent)
+                }
+
                 vmProcessPreferences().edit()
                     .putInt("pid", pid)
                     .putBoolean("install_mode", installMode)
@@ -877,7 +884,10 @@ class GharbVmPlugin : Plugin() {
         val prefs = vmProcessPreferences()
         val pid = prefs.getInt("pid", -1)
         val running = try { pid > 0 && GharbNativeProcess.poll(pid) == -1 } catch (_: Exception) { false }
-        if (!running && pid > 0) prefs.edit().remove("pid").apply()
+        if (!running && pid > 0) {
+            prefs.edit().remove("pid").apply()
+            context.stopService(Intent(context, GharbVmForegroundService::class.java))
+        }
         call.resolve(JSObject().apply {
             put("running", running)
             put("pid", if (running) pid else -1)
@@ -894,6 +904,7 @@ class GharbVmPlugin : Plugin() {
         try {
             if (pid > 0) GharbNativeProcess.stop(pid)
             prefs.edit().remove("pid").apply()
+            context.stopService(Intent(context, GharbVmForegroundService::class.java))
             call.resolve(JSObject().apply { put("stopped", true) })
         } catch (error: Exception) {
             call.reject("تعذّر إيقاف الكمبيوتر الافتراضي: ${error.message}")
