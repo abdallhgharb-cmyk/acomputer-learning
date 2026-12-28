@@ -488,13 +488,21 @@ export const DesktopEnvironment: React.FC<DesktopEnvironmentProps> = ({
     e.stopPropagation();
     markRightClickOpened();
     setSubMenu(null);
-    const rootRect = containerRef.current?.getBoundingClientRect();
-    if (!rootRect) return;
+    const root = containerRef.current;
+    const rootRect = root?.getBoundingClientRect();
+    if (!root || !rootRect) return;
+
+    // CSS3D perspective scales the visual desktop. Translate viewport coordinates
+    // back to the root's own layout coordinate system before positioning menus.
+    const localWidth = root.clientWidth || rootRect.width;
+    const localHeight = root.clientHeight || rootRect.height;
+    const localX = ((e.clientX - rootRect.left) / Math.max(1, rootRect.width)) * localWidth;
+    const localY = ((e.clientY - rootRect.top) / Math.max(1, rootRect.height)) * localHeight;
     const estH = target.kind === 'desktop' ? 320 : 380;
-    const estW = Math.min(240, Math.max(180, rootRect.width - 16));
+    const estW = Math.min(240, Math.max(180, localWidth - 16));
     setContextMenu({
-      x: Math.max(8, Math.min(rootRect.width - estW - 8, e.clientX - rootRect.left)),
-      y: Math.max(8, Math.min(rootRect.height - estH - 52, e.clientY - rootRect.top)),
+      x: Math.max(8, Math.min(localWidth - estW - 8, localX)),
+      y: Math.max(8, Math.min(localHeight - estH - 8, localY)),
       target,
     });
   };

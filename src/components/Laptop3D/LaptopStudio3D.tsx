@@ -9,6 +9,7 @@ import {
 } from 'three/addons/renderers/CSS3DRenderer.js';
 import {
   BookOpen,
+  HardDrive,
   Lock,
   Monitor,
   PanelLeft,
@@ -354,6 +355,7 @@ interface LaptopStudio3DProps {
   onOpenRecorder?: () => void;
   onOpenProfile?: () => void;
   onOpenPcMirror?: () => void;
+  onOpenGharb?: () => void;
   recordingActive?: boolean;
 }
 
@@ -363,6 +365,7 @@ export const LaptopStudio3D: React.FC<LaptopStudio3DProps> = ({
   onOpenRecorder,
   onOpenProfile,
   onOpenPcMirror,
+  onOpenGharb,
   recordingActive,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1655,6 +1658,9 @@ export const LaptopStudio3D: React.FC<LaptopStudio3DProps> = ({
     let activeTouchpadSlide = false;
     let lastTouchpadClient = { x: 0, y: 0 };
     let touchpadMovedDist = 0;
+    let virtualCursorMoveFrame: number | null = null;
+    let virtualCursorHitTestFrame: number | null = null;
+    let pendingVirtualCursorMove = { x: 0, y: 0 };
 
     let activeLeftBtn = false;
     let activeRightBtn = false;
@@ -1797,9 +1803,27 @@ export const LaptopStudio3D: React.FC<LaptopStudio3DProps> = ({
         const dyPx = e.clientY - lastTouchpadClient.y;
         lastTouchpadClient = { x: e.clientX, y: e.clientY };
         touchpadMovedDist += Math.hypot(dxPx, dyPx);
-        // Scale 3D touchpad slide cleanly across 100% of screen width/height
-        moveVirtualCursor(dxPx * 0.42, dyPx * 0.56);
-        dispatchVirtualMove();
+        // Faster, frame-coalesced movement than the old 0.42/0.56 scaling.
+        pendingVirtualCursorMove.x += dxPx * 0.72;
+        pendingVirtualCursorMove.y += dyPx * 0.82;
+        if (virtualCursorMoveFrame === null) {
+          virtualCursorMoveFrame = requestAnimationFrame(() => {
+            virtualCursorMoveFrame = null;
+            const delta = pendingVirtualCursorMove;
+            pendingVirtualCursorMove = { x: 0, y: 0 };
+            if (Math.abs(delta.x) + Math.abs(delta.y) < 0.2) return;
+            moveVirtualCursor(delta.x, delta.y);
+
+            // Wait for React to paint the latest cursor position before hit-testing.
+            if (virtualCursorHitTestFrame !== null) {
+              cancelAnimationFrame(virtualCursorHitTestFrame);
+            }
+            virtualCursorHitTestFrame = requestAnimationFrame(() => {
+              virtualCursorHitTestFrame = null;
+              dispatchVirtualMove();
+            });
+          });
+        }
         return;
       }
 
@@ -1867,6 +1891,15 @@ export const LaptopStudio3D: React.FC<LaptopStudio3DProps> = ({
         activeKeyAnimId = null;
       }
       cancelVirtualPointerDrag();
+      pendingVirtualCursorMove = { x: 0, y: 0 };
+      if (virtualCursorMoveFrame !== null) {
+        cancelAnimationFrame(virtualCursorMoveFrame);
+        virtualCursorMoveFrame = null;
+      }
+      if (virtualCursorHitTestFrame !== null) {
+        cancelAnimationFrame(virtualCursorHitTestFrame);
+        virtualCursorHitTestFrame = null;
+      }
       controls.enabled = !stateRef.current.cameraLocked;
       requestRender();
     };
@@ -2094,6 +2127,8 @@ export const LaptopStudio3D: React.FC<LaptopStudio3DProps> = ({
       window.removeEventListener('pointercancel', releaseAllStuckPointers, true);
       window.removeEventListener('blur', releaseAllStuckPointers);
       renderer.domElement.removeEventListener('contextmenu', preventContextMenu);
+      if (virtualCursorMoveFrame !== null) cancelAnimationFrame(virtualCursorMoveFrame);
+      if (virtualCursorHitTestFrame !== null) cancelAnimationFrame(virtualCursorHitTestFrame);
       fallbackTex.dispose();
       controls.dispose();
       renderer.dispose();
@@ -2154,7 +2189,8 @@ export const LaptopStudio3D: React.FC<LaptopStudio3DProps> = ({
           onOpenCurriculum ||
           onOpenRecorder ||
           onOpenProfile ||
-          onOpenPcMirror) ? (
+          onOpenPcMirror ||
+          onOpenGharb) ? (
           <div className="flex flex-wrap items-center gap-1 bg-slate-900/80 border border-white/15 rounded-xl p-1 text-[11px] text-slate-100 shadow-lg pointer-events-auto">
             {onOpenMenu && (
               <button
@@ -2189,6 +2225,17 @@ export const LaptopStudio3D: React.FC<LaptopStudio3DProps> = ({
                 title={language === 'ar' ? 'عرض الكمبيوتر الحقيقي' : 'Real PC Mirror'}
               >
                 <Monitor className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onOpenGharb && (
+              <button
+                type="button"
+                onClick={onOpenGharb}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-emerald-300"
+                title={language === 'ar' ? 'فتح GHARB' : 'Open GHARB'}
+                aria-label="GHARB"
+              >
+                <HardDrive className="w-3.5 h-3.5" />
               </button>
             )}
             {onOpenRecorder && (

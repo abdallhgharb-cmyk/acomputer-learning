@@ -2318,10 +2318,7 @@ export const useSimulatorStore = create<SimulatorStoreState>((set, get) => {
         ) {
           targetUrl = `https://${targetUrl}`;
         } else {
-          targetUrl =
-            engine === 'chrome'
-              ? `https://www.google.com/search?q=${encodeURIComponent(targetUrl)}`
-              : `https://search.pcmaster?q=${encodeURIComponent(targetUrl)}`;
+          targetUrl = `https://www.google.com/search?igu=1&q=${encodeURIComponent(targetUrl)}`;
         }
       }
       const title = targetUrl.replace(/^https?:\/\//, '');

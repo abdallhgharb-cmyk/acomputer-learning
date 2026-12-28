@@ -218,7 +218,6 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({ brand = 'edge' }) => {
   const isExternalWebUrl =
     baseUrl.startsWith('http') &&
     !baseUrl.includes('.pcmaster') &&
-    !searchQuery &&
     !isGoogleHome;
   const matchedPage =
     SIMULATED_PAGES.find((p) => p.url === baseUrl) || SIMULATED_PAGES[0];
@@ -257,12 +256,8 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({ brand = 'edge' }) => {
     e.preventDefault();
     const q = searchDraft.trim();
     const target = q
-      ? brand === 'chrome'
-        ? `https://www.google.com/search?q=${encodeURIComponent(q)}`
-        : `https://search.pcmaster?q=${encodeURIComponent(q)}`
-      : brand === 'chrome'
-      ? 'https://www.google.com'
-      : 'https://search.pcmaster';
+      ? `https://www.google.com/search?igu=1&q=${encodeURIComponent(q)}`
+      : 'https://www.google.com';
     lastFetchedQueryRef.current = '';
     browserNavigate(activeTab.id, target, brand);
     setShowHistory(false);
@@ -504,48 +499,24 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({ brand = 'edge' }) => {
             )}
           </div>
         ) : isExternalWebUrl ? (
-          <div className="max-w-xl mx-auto bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <Globe className="w-5 h-5 text-sky-600 shrink-0" />
-              <div className="min-w-0">
-                <div className="font-semibold text-sm text-slate-900">
-                  {language === 'ar' ? 'تطبيق أو موقع ويب خارجي' : 'External Website'}
-                </div>
-                <div className="text-[11px] text-slate-500 truncate" dir="ltr">
-                  {activeTab.url}
-                </div>
-              </div>
+          <div className="-m-5 h-full min-h-[320px] flex flex-col bg-white">
+            <div className="px-3 py-2 border-b border-slate-200 bg-slate-50 text-[11px] text-slate-600 flex items-center gap-2">
+              <Globe className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              <span className="truncate" dir="ltr">{activeTab.url}</span>
             </div>
-            <p className="text-slate-600 leading-relaxed">
+            <iframe
+              key={`${activeTab.id}:${activeTab.url}`}
+              title={language === 'ar' ? 'متصفح الإنترنت الداخلي' : 'Built-in web browser'}
+              src={activeTab.url}
+              className="w-full flex-1 min-h-[280px] border-0 bg-white"
+              sandbox="allow-same-origin allow-scripts allow-forms allow-downloads"
+              referrerPolicy="strict-origin-when-cross-origin"
+              loading="eager"
+            />
+            <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 text-[10px] text-slate-500">
               {language === 'ar'
-                ? 'بعض المواقع تمنع عرضها مباشرة داخل إطار محاكاة (X-Frame-Options). يمكنك فتح الصفحة كاملة في تبويب متصفح الجهاز بنقرة واحدة أو العودة لمحرك البحث.'
-                : 'Some external websites block iframe embedding for security. Open this page in a device browser tab or return to Search.'}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={activeTab.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1.5"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>
-                  {language === 'ar' ? 'فتح الموقع في نافذة جديدة' : 'Open in New Tab'}
-                </span>
-              </a>
-              <button
-                type="button"
-                onClick={() =>
-                  browserNavigate(
-                    activeTab.id,
-                    isChrome ? 'https://www.google.com' : 'https://search.pcmaster',
-                    brand,
-                  )
-                }
-                className="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium"
-              >
-                {language === 'ar' ? 'العودة للبحث' : 'Back to Search'}
-              </button>
+                ? 'الموقع مفتوح داخل نافذة المحاكي. بعض المواقع تمنع العرض المضمّن لأسباب أمنية وقد لا تظهر.'
+                : 'The page stays inside the emulator. Some websites block embedded browsing for security and may not load.'}
             </div>
           </div>
         ) : (
@@ -653,15 +624,20 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({ brand = 'edge' }) => {
                         </span>
                       </button>
                     )}
-                    <a
-                      href={`https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        browserNavigate(
+                          activeTab.id,
+                          `https://www.google.com/search?igu=1&q=${encodeURIComponent(searchQuery)}`,
+                          brand,
+                        )
+                      }
                       className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Google</span>
-                    </a>
+                    </button>
                   </div>
                 </div>
 
@@ -694,12 +670,11 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({ brand = 'edge' }) => {
                             : `Sources & Links (${liveSearch.results.length})`}
                         </div>
                         {liveSearch.results.map((item, idx) => (
-                          <a
+                          <button
                             key={`${item.url}_${idx}`}
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="block p-3 rounded-xl border border-slate-200 hover:border-sky-400 hover:bg-sky-50/40 transition-colors space-y-1"
+                            type="button"
+                            onClick={() => browserNavigate(activeTab.id, item.url, brand)}
+                            className="w-full text-start block p-3 rounded-xl border border-slate-200 hover:border-sky-400 hover:bg-sky-50/40 transition-colors space-y-1"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-sky-700 truncate">
@@ -715,7 +690,7 @@ export const BrowserApp: React.FC<BrowserAppProps> = ({ brand = 'edge' }) => {
                                 {item.snippet}
                               </p>
                             )}
-                          </a>
+                          </button>
                         ))}
                       </div>
                     )}

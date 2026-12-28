@@ -23,6 +23,7 @@ export const VirtualTouchpad: React.FC = () => {
   const lastPosRef = useRef<{ x: number; y: number } | null>(null);
   const movedDistRef = useRef(0);
   const moveFrameRef = useRef<number | null>(null);
+  const hitTestFrameRef = useRef<number | null>(null);
   const pendingMoveRef = useRef({ x: 0, y: 0 });
   const leftDownAtRef = useRef(0);
   const leftActiveRef = useRef(false);
@@ -37,6 +38,10 @@ export const VirtualTouchpad: React.FC = () => {
         cancelAnimationFrame(moveFrameRef.current);
         moveFrameRef.current = null;
       }
+      if (hitTestFrameRef.current !== null) {
+        cancelAnimationFrame(hitTestFrameRef.current);
+        hitTestFrameRef.current = null;
+      }
       if (leftActiveRef.current) {
         leftActiveRef.current = false;
         dispatchVirtualLeftRelease(false);
@@ -49,6 +54,7 @@ export const VirtualTouchpad: React.FC = () => {
     window.addEventListener('blur', releaseStuck);
     return () => {
       if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
+      if (hitTestFrameRef.current !== null) cancelAnimationFrame(hitTestFrameRef.current);
       window.removeEventListener('pointercancel', releaseStuck);
       window.removeEventListener('blur', releaseStuck);
     };
@@ -79,7 +85,14 @@ export const VirtualTouchpad: React.FC = () => {
         moveFrameRef.current = null;
         if (Math.abs(delta.x) + Math.abs(delta.y) < 0.35) return;
         moveVirtualCursor(delta.x, delta.y);
-        dispatchVirtualMove();
+        // Let React commit the cursor's new DOM position before hit-testing it.
+        if (hitTestFrameRef.current !== null) {
+          cancelAnimationFrame(hitTestFrameRef.current);
+        }
+        hitTestFrameRef.current = requestAnimationFrame(() => {
+          hitTestFrameRef.current = null;
+          dispatchVirtualMove();
+        });
       });
     }
   };

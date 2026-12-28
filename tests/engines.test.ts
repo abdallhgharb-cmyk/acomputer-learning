@@ -94,14 +94,24 @@ describe('Keyboard3DLayout', () => {
 });
 
 describe('BrowserSearchNavigation', () => {
-  it('turns plain search keywords into search.pcmaster?q=... URL', () => {
+  it('keeps plain Edge searches in the built-in live web browser', () => {
     const st = useSimulatorStore.getState();
     const tabId = st.desktop.activeBrowserTabId;
     st.browserNavigate(tabId, 'hardware');
     const updated = useSimulatorStore
       .getState()
       .desktop.browserTabs.find((t) => t.id === tabId);
-    expect(updated?.url).toBe('https://search.pcmaster?q=hardware');
+    expect(updated?.url).toBe('https://www.google.com/search?igu=1&q=hardware');
+  });
+
+  it('keeps plain Chrome searches in the built-in live web browser', () => {
+    const st = useSimulatorStore.getState();
+    const tabId = st.desktop.activeChromeTabId;
+    st.browserNavigate(tabId, 'firmware', 'chrome');
+    const updated = useSimulatorStore
+      .getState()
+      .desktop.chromeTabs.find((t) => t.id === tabId);
+    expect(updated?.url).toBe('https://www.google.com/search?igu=1&q=firmware');
   });
 });
 

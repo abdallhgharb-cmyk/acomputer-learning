@@ -301,6 +301,7 @@ export default function App() {
                     setImmersiveChromeOpen(true);
                   }
                 }}
+                onOpenGharb={() => setMainSection('gharb')}
                 recordingActive={recorder.status !== 'idle'}
               />
             </div>
@@ -476,6 +477,7 @@ export default function App() {
                           setWorkspaceView('pc_mirror');
                         }
                       }}
+                      onOpenGharb={() => setMainSection('gharb')}
                       recordingActive={recorder.status !== 'idle'}
                     />
                   ) : workspaceView === 'pc_mirror' ? (

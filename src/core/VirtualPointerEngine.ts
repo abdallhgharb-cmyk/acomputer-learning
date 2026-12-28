@@ -192,6 +192,19 @@ export function dispatchVirtualMove() {
   lastHoveredEl = target;
 
   target.dispatchEvent(
+    new PointerEvent('pointermove', {
+      bubbles: true,
+      cancelable: true,
+      clientX,
+      clientY,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: -1,
+      buttons: draggingActive ? 1 : 0,
+    }),
+  );
+  target.dispatchEvent(
     new MouseEvent('mousemove', {
       bubbles: true,
       cancelable: true,
@@ -200,18 +213,6 @@ export function dispatchVirtualMove() {
       buttons: draggingActive ? 1 : 0,
     }),
   );
-  if (draggingActive) {
-    target.dispatchEvent(
-      new PointerEvent('pointermove', {
-        bubbles: true,
-        cancelable: true,
-        clientX,
-        clientY,
-        pointerId: 1,
-        buttons: 1,
-      }),
-    );
-  }
 }
 
 export function dispatchVirtualLeftDown() {
