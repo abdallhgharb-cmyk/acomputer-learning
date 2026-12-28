@@ -27,11 +27,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: termux/termux-packages
-          ref: master
+          ref: 571972c5f7743fdc334c63e10037c6e60d5b04c3
           path: native/termux-packages
           fetch-depth: 1
 
-      - name: Verify pinned QEMU Android recipe
+      - name: Verify pinned QEMU Android recipe and build-recipe revision
         working-directory: native/termux-packages
         shell: bash
         run: |
@@ -41,6 +41,7 @@ jobs:
           grep -q 'TERMUX_PKG_VERSION="1:11.1.4"' "$RECIPE"
           grep -q 'TERMUX_PKG_SHA256=2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458' "$RECIPE"
           grep -q 'x86_64-softmmu' "$RECIPE"
+          echo "TERMUX_PACKAGES_COMMIT=571972c5f7743fdc334c63e10037c6e60d5b04c3" >> "$GITHUB_ENV"
           echo "QEMU_TERMUX_RECIPE_VERSION=11.1.4" >> "$GITHUB_ENV"
           echo "QEMU_SOURCE_SHA256=2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458" >> "$GITHUB_ENV"
 
@@ -72,6 +73,7 @@ jobs:
           GHARB Android ARM64 QEMU engine candidate
           QEMU package version: ${QEMU_TERMUX_RECIPE_VERSION}
           QEMU source SHA-256: ${QEMU_SOURCE_SHA256}
+          Termux recipe commit: ${TERMUX_PACKAGES_COMMIT}
           Host ABI: aarch64 Android (Bionic / Termux build recipe)
           System guest targets: recipe includes x86_64-softmmu and i386-softmmu
           Acceleration policy for GHARB: force TCG; do not assume KVM can translate x86-64 on ARM64
