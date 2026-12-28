@@ -39,6 +39,9 @@ interface GharbVmNativePlugin {
   getHostInfo(): Promise<GharbHostInfo>;
   getEngineBundleStatus(): Promise<{ bundleAvailable: boolean; engineReady: boolean; version: string }>;
   prepareEngine(): Promise<{ ready: boolean; version: string; message: string }>;
+  startWindowsVm(options: { installMode: boolean }): Promise<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string }>;
+  getWindowsVmStatus(): Promise<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string }>;
+  stopWindowsVm(): Promise<{ stopped: boolean }>;
   chooseExternalDrive(): Promise<GharbExternalDriveStatus>;
   getExternalDriveStatus(): Promise<GharbExternalDriveStatus>;
   forgetExternalDrive(): Promise<{ forgotten: boolean }>;
@@ -104,6 +107,21 @@ export async function getGharbEngineBundleStatus(): Promise<{ bundleAvailable: b
 export async function prepareGharbEngine(): Promise<{ ready: boolean; version: string; message: string }> {
   requireGharbVm();
   return GharbVmNative.prepareEngine();
+}
+
+export async function startGharbWindowsVm(installMode: boolean): Promise<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string }> {
+  requireGharbVm();
+  return GharbVmNative.startWindowsVm({ installMode });
+}
+
+export async function getGharbWindowsVmStatus(): Promise<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string }> {
+  requireGharbVm();
+  return GharbVmNative.getWindowsVmStatus();
+}
+
+export async function stopGharbWindowsVm(): Promise<{ stopped: boolean }> {
+  requireGharbVm();
+  return GharbVmNative.stopWindowsVm();
 }
 
 export async function listGharbDiskImages(): Promise<{
