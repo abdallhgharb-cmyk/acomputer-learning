@@ -17,12 +17,128 @@ permissions:
   contents: read
 
 jobs:
+  build-qemu:
+    name: Build QEMU TCG runtime for Android ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout GHARB repository
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Termux Android build recipes
+        uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          ref: 571972c5f7743fdc334c63e10037c6e60d5b04c3
+          path: native/termux-packages
+          fetch-depth: 1
+
+      - name: Verify QEMU 11.1.4 Android ARM64 recipe
+        working-directory: native/termux-packages
+        run: |
+          set -euo pipefail
+          RECIPE="packages/qemu-system-x86-64-headless/build.sh"
+          grep -q 'TERMUX_PKG_VERSION="1:11.1.4"' "$RECIPE"
+          grep -q 'TERMUX_PKG_SHA256=2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458' "$RECIPE"
+          grep -q 'x86_64-softmmu' "$RECIPE"
+
+      - name: Build QEMU x86-64 softmmu for Android ARM64
+        working-directory: native/termux-packages
+        env:
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/run-docker.sh ./build-package.sh -I -a aarch64 qemu-system-x86-64-headless
+
+      - name: Collect Android runtime libraries and firmware
+        working-directory: native/termux-packages
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          ./scripts/run-docker.sh bash -lc '
+            set -euo pipefail
+            PREFIX=/data/data/com.termux/files/usr
+            test -d "$PREFIX/lib"
+            ITEMS=(lib)
+            if [ -d "$PREFIX/share/qemu" ]; then ITEMS+=(share/qemu); fi
+            tar -czf /home/builder/termux-packages/build/gharb-qemu-runtime-libs.tar.gz -C "$PREFIX" "${ITEMS[@]}"
+          '
+          test -s build/gharb-qemu-runtime-libs.tar.gz
+
+      - name: Assemble self-contained GHARB QEMU runtime and corresponding source
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB="$(find native/termux-packages/output -type f -name 'qemu-system-x86-64-headless_*_aarch64.deb' -print -quit)"
+          test -n "$DEB"
+          mkdir -p build/qemu-package build/qemu-runtime build/qemu-source
+          dpkg-deb -x "$DEB" build/qemu-package
+          PREFIX="build/qemu-package/data/data/com.termux/files/usr"
+          test -x "$PREFIX/bin/qemu-system-x86_64"
+          install -D -m 0755 "$PREFIX/bin/qemu-system-x86_64" build/qemu-runtime/bin/qemu-system-x86_64
+          if [ -d "$PREFIX/share/qemu" ]; then
+            mkdir -p build/qemu-runtime/share
+            cp -a "$PREFIX/share/qemu" build/qemu-runtime/share/qemu
+          fi
+          tar -xzf native/termux-packages/build/gharb-qemu-runtime-libs.tar.gz -C build/qemu-runtime
+          test -d build/qemu-runtime/lib
+          test -s build/qemu-runtime/share/qemu/bios-256k.bin
+          readelf -h build/qemu-runtime/bin/qemu-system-x86_64 | grep -q 'AArch64'
+          dpkg-deb -f "$DEB" Package Version Architecture Depends | tee build/qemu-package-control.txt
+          curl --fail --location --retry 3 --retry-delay 2 "https://download.qemu.org/qemu-11.1.4.tar.xz" -o build/qemu-source/qemu-11.1.4.tar.xz
+          printf '%s  %s\n' "2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458" "build/qemu-source/qemu-11.1.4.tar.xz" | sha256sum --check -
+          cp -a native/termux-packages/packages/qemu-system-x86-64-headless build/qemu-source/termux-qemu-package-recipe
+          (cd build/qemu-runtime && zip -q -r ../gharb-qemu-runtime.zip .)
+          unzip -t build/gharb-qemu-runtime.zip
+          sha256sum build/gharb-qemu-runtime.zip | tee build/gharb-qemu-runtime.sha256
+          cat > build/gharb-qemu-runtime.txt <<'EOF'
+          GHARB QEMU runtime candidate
+          QEMU version: 11.1.4
+          Host ABI: Android ARM64 (AArch64)
+          Guest target: x86_64-softmmu
+          Acceleration: TCG (software translation)
+          This runtime has not yet been launched on Redmi 14C.
+          Corresponding source and Termux package recipe are provided separately.
+          License: GPL-2.0; preserve notices and comply with corresponding-source requirements.
+          EOF
+
+      - name: Upload QEMU runtime for APK packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: gharb-qemu-runtime
+          path: |
+            build/gharb-qemu-runtime.zip
+            build/gharb-qemu-runtime.txt
+            build/gharb-qemu-runtime.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload QEMU corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: gharb-qemu-corresponding-source
+          path: build/qemu-source/
+          if-no-files-found: error
+          retention-days: 90
+
   validate:
+    needs: build-qemu
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Download QEMU runtime built in this workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: gharb-qemu-runtime
+          path: android/app/src/main/assets
+
+      - name: Verify bundled QEMU runtime
+        run: |
+          set -euo pipefail
+          test -s android/app/src/main/assets/gharb-qemu-runtime.zip
+          unzip -t android/app/src/main/assets/gharb-qemu-runtime.zip
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
