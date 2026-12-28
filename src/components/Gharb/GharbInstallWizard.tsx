@@ -1,0 +1,83 @@
+import React, { useEffect, useState } from 'react';
+import { Cpu, HardDrive, MemoryStick, PlayCircle, ShieldAlert } from 'lucide-react';
+import { getGharbVmConfig, setGharbVmConfig, type GharbVmConfig } from '../../core/GharbVmBridge';
+
+type Props = {
+  nativeAvailable: boolean;
+  engineReady: boolean;
+  isoSelected: boolean;
+  isoReadable: boolean;
+  diskSelected: boolean;
+  diskSizeBytes: number;
+};
+
+export const GharbInstallWizard: React.FC<Props> = ({
+  nativeAvailable, engineReady, isoSelected, isoReadable, diskSelected, diskSizeBytes,
+}) => {
+  const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 1536, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (!nativeAvailable) return;
+    void getGharbVmConfig().then(setConfig).catch(() => setError('تعذّر قراءة إعدادات الآلة الافتراضية.'));
+  }, [nativeAvailable]);
+
+  const save = async (next: Pick<GharbVmConfig, 'ramMiB' | 'cpuCores'>) => {
+    setBusy(true); setError(null); setSaved(false);
+    try {
+      const result = await setGharbVmConfig(next);
+      setConfig(result); setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر حفظ الإعدادات.');
+    } finally { setBusy(false); }
+  };
+
+  const diskReady = diskSelected && diskSizeBytes >= 32 * 1024 ** 3;
+  const mediaReady = isoSelected && isoReadable && diskReady;
+  const canInstall = nativeAvailable && engineReady && mediaReady;
+
+  return (
+    <section className="rounded-2xl border border-indigo-200 bg-white p-5 sm:p-6 space-y-4">
+      <div>
+        <div className="text-xs font-bold tracking-wider text-indigo-700">WINDOWS INSTALLATION WIZARD</div>
+        <h2 className="text-xl font-black text-slate-900 mt-1">إضافة وتثبيت Windows 10</h2>
+        <p className="text-sm text-slate-600 mt-1 leading-6">إعداد الذاكرة والأنوية والوسائط قبل تسليمها لمحرك المحاكاة.</p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center gap-2 font-bold text-slate-900"><MemoryStick className="w-5 h-5 text-indigo-600"/> الذاكرة الافتراضية</div>
+          <div className="text-2xl font-black tabular-nums">{config.ramMiB} MB</div>
+          <input aria-label="RAM MiB" type="range" min="512" max={Math.max(512, Math.min(3072, config.maxRamMiB))} step="256" value={Math.min(config.ramMiB, Math.max(512, Math.min(3072, config.maxRamMiB)))} disabled={!nativeAvailable || busy} onChange={e => void save({ ramMiB: Number(e.target.value), cpuCores: config.cpuCores })} className="w-full accent-indigo-600"/>
+          <p className="text-xs text-slate-500">حد GHARB التحضيري: {Math.min(3072, config.maxRamMiB)} MB. نترك بقية الذاكرة لأندرويد.</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center gap-2 font-bold text-slate-900"><Cpu className="w-5 h-5 text-indigo-600"/> أنوية المعالج الافتراضي</div>
+          <div className="text-2xl font-black tabular-nums">{config.cpuCores} نواة</div>
+          <input aria-label="Virtual CPU cores" type="range" min="1" max={Math.max(1, Math.min(4, config.maxCpuCores))} step="1" value={Math.min(config.cpuCores, Math.max(1, Math.min(4, config.maxCpuCores)))} disabled={!nativeAvailable || busy} onChange={e => void save({ ramMiB: config.ramMiB, cpuCores: Number(e.target.value) })} className="w-full accent-indigo-600"/>
+          <p className="text-xs text-slate-500">عدد الأنوية المتاح للنظام المضيف: {config.maxCpuCores}.</p>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
+        <div className="font-bold text-slate-900">فحص ملفات التثبيت</div>
+        <div className={isoSelected && isoReadable ? 'text-emerald-700' : 'text-amber-700'}>{isoSelected && isoReadable ? '✓ ملف ISO محدد وقابل للقراءة' : '• اختر ملف Windows ISO أولاً'}</div>
+        <div className={diskReady ? 'text-emerald-700' : 'text-amber-700'}>{diskReady ? '✓ قرص خارجي 32GB أو أكبر محدد' : '• أنشئ قرصاً خارجياً بحجم 32GB على الأقل'}</div>
+        <div className={engineReady ? 'text-emerald-700' : 'text-amber-700'}>{engineReady ? '✓ محرك المحاكاة جاهز' : '• محرك x86-64/TCG وUEFI غير مدمج بعد'}</div>
+      </div>
+
+      <button type="button" disabled={!canInstall || busy} title={!engineReady ? 'لن يبدأ التثبيت حتى يتم دمج محرك TCG وUEFI واختباره' : undefined} className="w-full min-h-14 rounded-xl bg-indigo-700 text-white font-black flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed">
+        <PlayCircle className="w-5 h-5"/> إضافة وتثبيت Windows 10
+      </button>
+      <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-5">
+        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5"/>
+        الزر معطّل عمداً حتى يكتمل محرك TCG/UEFI وربط ملفات ISO والقرص عبر واجهة block I/O حقيقية. اختيار الملفات وحفظ الإعدادات لا يعني أن الإقلاع أصبح متاحاً.
+      </div>
+      {saved && <div className="text-xs text-emerald-700">تم حفظ إعدادات الذاكرة والأنوية على الجهاز.</div>}
+      {error && <div role="alert" className="text-xs text-red-700">{error}</div>}
+      {busy && <div className="text-xs text-slate-500">جارٍ حفظ الإعدادات...</div>}
+    </section>
+  );
+};
