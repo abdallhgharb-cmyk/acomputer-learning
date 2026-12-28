@@ -175,12 +175,12 @@ export const GharbVmPanel: React.FC = () => {
     }
   };
 
-  const handleStartWindowsVm = async () => {
+  const handleStartWindowsVm = async (installMode = true) => {
     setBusy('start-vm');
     setError(null);
     setNotice(null);
     try {
-      const result = await startGharbWindowsVm(true);
+      const result = await startGharbWindowsVm(installMode);
       setVmStatus({
         running: result.running,
         pid: result.pid,
@@ -188,7 +188,7 @@ export const GharbVmPanel: React.FC = () => {
         vncWebSocketPort: result.vncWebSocketPort,
         logPath: result.logPath,
       });
-      setNotice('تم تشغيل محرك QEMU. جارٍ الاتصال بشاشة مثبت Windows.');
+      setNotice(installMode ? 'تم تشغيل محرك QEMU. جارٍ الاتصال بشاشة مثبت Windows.' : 'تم تشغيل Windows من قرص USB الافتراضي.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر بدء تثبيت Windows.');
       try { setVmStatus(await getGharbWindowsVmStatus()); } catch {}
@@ -482,6 +482,12 @@ export const GharbVmPanel: React.FC = () => {
           <GharbVncConsole running={vmStatus.running} port={vmStatus.vncWebSocketPort} />
           <div className="text-xs text-slate-500 break-all" dir="ltr">Log: {vmStatus.logPath}</div>
         </section>
+      )}
+
+      {host?.engineReady && externalDisk?.randomAccess && !vmStatus?.running && (
+        <button type="button" onClick={() => void handleStartWindowsVm(false)} disabled={busy !== null} className="w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-4 text-sm font-bold text-emerald-800 disabled:opacity-40">
+          {busy === 'start-vm' ? 'جارٍ تشغيل Windows...' : 'تشغيل Windows المثبّت من قرص USB'}
+        </button>
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
