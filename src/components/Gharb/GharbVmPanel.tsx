@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { GharbInstallWizard } from './GharbInstallWizard';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -375,6 +376,15 @@ export const GharbVmPanel: React.FC = () => {
         </div>
         <p className="text-xs text-slate-500 leading-5">هذه الخطوة تحفظ مرجع الملف وصلاحية قراءته فقط. لا يبدأ التثبيت أو الإقلاع قبل دمج محرك x86-64 وUEFI.</p>
       </section>
+
+      <GharbInstallWizard
+        nativeAvailable={nativeAvailable}
+        engineReady={host?.engineReady === true}
+        isoSelected={windowsIso?.selected === true}
+        isoReadable={windowsIso?.readable === true}
+        diskSelected={externalDisk !== null}
+        diskSizeBytes={externalDisk?.sizeBytes ?? 0}
+      />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
