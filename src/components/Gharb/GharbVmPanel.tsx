@@ -13,6 +13,10 @@ import {
 } from 'lucide-react';
 import {
   chooseGharbExternalDrive,
+  createGharbExternalDiskImage,
+  chooseGharbWindowsIso,
+  getGharbWindowsIsoStatus,
+  forgetGharbWindowsIso,
   createGharbDiskImage,
   deleteGharbDiskImage,
   getGharbExternalDriveStatus,
@@ -22,6 +26,7 @@ import {
   listGharbDiskImages,
   type GharbDiskImage,
   type GharbExternalDriveStatus,
+  type GharbIsoStatus,
   type GharbHostInfo,
 } from '../../core/GharbVmBridge';
 
@@ -42,6 +47,8 @@ export const GharbVmPanel: React.FC = () => {
   const [host, setHost] = useState<GharbHostInfo | null>(null);
   const [disks, setDisks] = useState<GharbDiskImage[]>([]);
   const [externalDrive, setExternalDrive] = useState<GharbExternalDriveStatus | null>(null);
+  const [windowsIso, setWindowsIso] = useState<GharbIsoStatus | null>(null);
+  const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number } | null>(null);
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,14 +65,16 @@ export const GharbVmPanel: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [hostInfo, diskState, externalState] = await Promise.all([
+      const [hostInfo, diskState, externalState, isoState] = await Promise.all([
         getGharbHostInfo(),
         listGharbDiskImages(),
         getGharbExternalDriveStatus(),
+        getGharbWindowsIsoStatus(),
       ]);
       setHost(hostInfo);
       setDisks(diskState.disks);
       setExternalDrive(externalState);
+      setWindowsIso(isoState);
       setAvailableBytes(diskState.availableBytes);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر قراءة حالة GHARB.');
@@ -105,6 +114,56 @@ export const GharbVmPanel: React.FC = () => {
       setNotice('تم إلغاء صلاحية الوصول إلى وحدة التخزين الخارجية.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر إلغاء وحدة التخزين.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+
+  const handleCreateExternalDisk = async (sizeGiB: 32 | 64) => {
+    if (!externalDrive?.selected || !externalDrive.writable) {
+      setError('اختر USB أو SSD بصلاحية كتابة أولاً.');
+      return;
+    }
+    setBusy(`external-disk-${sizeGiB}`);
+    setNotice(null);
+    setError(null);
+    try {
+      const result = await createGharbExternalDiskImage(sizeGiB);
+      setExternalDisk({ name: result.disk.name, sizeBytes: result.disk.sizeBytes });
+      setNotice(`تم إنشاء ملف القرص ${result.disk.name} على وحدة التخزين الخارجية.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر إنشاء ملف القرص على USB.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleChooseWindowsIso = async () => {
+    setBusy('windows-iso');
+    setNotice(null);
+    setError(null);
+    try {
+      const result = await chooseGharbWindowsIso();
+      if (result.selected) {
+        setWindowsIso(result);
+        setNotice(`تم حفظ صلاحية قراءة ملف ISO: ${result.name}. لم يتم إقلاعه بعد.`);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'اختر ملف Windows ISO صالحاً.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleForgetWindowsIso = async () => {
+    setBusy('forget-iso');
+    try {
+      await forgetGharbWindowsIso();
+      setWindowsIso({ selected: false, name: '', sizeBytes: -1, readable: false });
+      setNotice('تم إلغاء اختيار ملف ISO.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر إلغاء ملف ISO.');
     } finally {
       setBusy(null);
     }
@@ -224,7 +283,7 @@ export const GharbVmPanel: React.FC = () => {
           <div className="w-11 h-11 rounded-xl bg-sky-50 flex items-center justify-center"><Usb className="w-6 h-6 text-sky-700" /></div>
           <div>
             <h2 className="text-lg font-bold text-slate-900">تخزين Windows على USB / SSD</h2>
-            <p className="text-sm text-slate-500 mt-1">اختر مجلد وحدة التخزين الخارجية واحفظ صلاحية الوصول إليه.</p>
+            <p className="text-sm text-slate-500 mt-1">اختر مجلد وحدة التخزين الخارجية واحفظ صلاحية الوصول إليه، ثم أنشئ ملف القرص عليها.</p>
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
@@ -245,7 +304,54 @@ export const GharbVmPanel: React.FC = () => {
             <button type="button" disabled={busy !== null} onClick={() => void handleForgetExternalDrive()} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm disabled:opacity-40">إلغاء الاختيار</button>
           )}
         </div>
-        <p className="text-xs text-slate-500 leading-5">هذه الخطوة تحفظ إذن Android الدائم للمجلد فقط. لم نربط محرك QEMU بالوحدة بعد، ولن يتم إنشاء قرص Windows أو نسخ ISO في هذه المرحلة.</p>
+        <p className="text-xs text-slate-500 leading-5">هذه الخطوة تحفظ إذن Android الدائم للمجلد. إنشاء القرص الخارجي متاح في القسم التالي؛ ربطه بمحرك المحاكاة لم يُنفذ بعد.</p>
+      </section>
+
+
+      <section className="rounded-2xl border border-sky-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-sky-50 flex items-center justify-center"><HardDrive className="w-6 h-6 text-sky-700" /></div>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">إنشاء قرص Windows على USB</h2>
+            <p className="text-sm text-slate-500 mt-1">ينشئ ملف RAW على الوحدة الخارجية المحددة، وليس على ذاكرة الهاتف.</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {[32, 64].map((size) => (
+            <button key={size} type="button" disabled={!nativeAvailable || !externalDrive?.selected || !externalDrive.writable || busy !== null}
+              onClick={() => void handleCreateExternalDisk(size as 32 | 64)}
+              className="min-h-14 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">
+              <Plus className="w-4 h-4" />
+              {busy === `external-disk-${size}` ? 'جارٍ الإنشاء...' : `إنشاء قرص USB ${size} GB`}
+            </button>
+          ))}
+        </div>
+        {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">آخر قرص تم إنشاؤه: <b dir="ltr">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)}</div>}
+        <p className="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 leading-5">استخدم وحدة exFAT أو نظام ملفات يدعم الملفات الأكبر من 4GB. تأكد من وجود مساحة فارغة كافية. إنشاء الملف لا يعني أنه قابل للإقلاع بعد؛ محرك المحاكاة لم يُدمج بعد.</p>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-indigo-50 flex items-center justify-center"><Database className="w-6 h-6 text-indigo-700" /></div>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">اختيار ملف Windows 10 ISO</h2>
+            <p className="text-sm text-slate-500 mt-1">حدد ملف ISO من الهاتف أو USB واحفظ صلاحية قراءته.</p>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+          {windowsIso?.selected ? <div className="space-y-1">
+            <div className="font-bold text-slate-900 break-all" dir="ltr">{windowsIso.name}</div>
+            <div className="text-emerald-700">{windowsIso.readable ? 'تم حفظ صلاحية قراءة ISO' : 'صلاحية القراءة غير متاحة'}</div>
+            {windowsIso.sizeBytes > 0 && <div className="text-xs text-slate-500">{formatBytes(windowsIso.sizeBytes)}</div>}
+          </div> : <div className="text-slate-600">لم يتم اختيار ملف ISO.</div>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!nativeAvailable || busy !== null} onClick={() => void handleChooseWindowsIso()} className="px-4 py-3 rounded-xl bg-indigo-700 text-white font-bold text-sm disabled:opacity-40">
+            {busy === 'windows-iso' ? 'جارٍ اختيار ISO...' : 'اختيار Windows ISO'}
+          </button>
+          {windowsIso?.selected && <button type="button" disabled={busy !== null} onClick={() => void handleForgetWindowsIso()} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm disabled:opacity-40">إلغاء ISO</button>}
+        </div>
+        <p className="text-xs text-slate-500 leading-5">هذه الخطوة تحفظ مرجع الملف وصلاحية قراءته فقط. لا يبدأ التثبيت أو الإقلاع قبل دمج محرك x86-64 وUEFI.</p>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
