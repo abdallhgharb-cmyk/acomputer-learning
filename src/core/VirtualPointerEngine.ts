@@ -182,15 +182,61 @@ export function dispatchVirtualMove() {
     updateRangeInputFromClientX(activeRangeEl, clientX);
   }
 
-  if (!target) return;
-
-  if (lastHoveredEl && lastHoveredEl !== target) {
-    lastHoveredEl.dispatchEvent(
-      new MouseEvent('mouseout', { bubbles: true, clientX, clientY }),
+  const previous = lastHoveredEl?.isConnected ? lastHoveredEl : null;
+  if (previous && previous !== target) {
+    previous.dispatchEvent(
+      new PointerEvent('pointerout', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        relatedTarget: target,
+      }),
+    );
+    previous.dispatchEvent(
+      new MouseEvent('mouseout', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        relatedTarget: target,
+      }),
     );
   }
-  lastHoveredEl = target;
 
+  if (!target) {
+    lastHoveredEl = null;
+    return;
+  }
+
+  if (previous !== target) {
+    target.dispatchEvent(
+      new PointerEvent('pointerover', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        relatedTarget: previous,
+      }),
+    );
+    target.dispatchEvent(
+      new MouseEvent('mouseover', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        relatedTarget: previous,
+      }),
+    );
+  }
+
+  lastHoveredEl = target;
   target.dispatchEvent(
     new PointerEvent('pointermove', {
       bubbles: true,
