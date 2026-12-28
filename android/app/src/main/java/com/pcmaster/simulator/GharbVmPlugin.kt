@@ -656,7 +656,8 @@ class GharbVmPlugin : Plugin() {
             "-no-reboot",
             "-monitor", "none",
             "-serial", "none",
-            "-parallel", "none"
+            "-parallel", "none",
+            "-vnc", "127.0.0.1:0,websocket=5700"
         ).directory(root).redirectErrorStream(true).redirectOutput(log)
         val environment = builder.environment()
         environment["LD_LIBRARY_PATH"] = File(root, "lib").absolutePath
@@ -667,7 +668,15 @@ class GharbVmPlugin : Plugin() {
         val stayedAlive = !smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
         if (!stayedAlive) {
             val output = if (log.isFile) log.readText() else ""
-            throw IllegalStateException("QEMU could not start an x86 PC using TCG: ${output.take(1200)}")
+            throw IllegalStateException("QEMU could not start an x86 PC using TCG/VNC: ${output.take(1200)}")
+        }
+        try {
+            java.net.Socket().use { socket ->
+                socket.connect(java.net.InetSocketAddress("127.0.0.1", 5700), 2500)
+            }
+        } catch (error: Exception) {
+            smoke.destroyForcibly()
+            throw IllegalStateException("QEMU started the x86 PC but its local VNC WebSocket port did not open: ${error.message}")
         }
         smoke.destroyForcibly()
         smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -791,8 +800,7 @@ class GharbVmPlugin : Plugin() {
                     "-vnc", "127.0.0.1:0,websocket=5700",
                     "-monitor", "none",
                     "-serial", "none",
-                    "-parallel", "none",
-                    "-no-reboot"
+                    "-parallel", "none"
                 )
                 if (installMode) {
                     args.add("-cdrom")
