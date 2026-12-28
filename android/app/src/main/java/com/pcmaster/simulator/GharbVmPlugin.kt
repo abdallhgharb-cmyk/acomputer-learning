@@ -318,9 +318,13 @@ class GharbVmPlugin : Plugin() {
         val fileName = "GHARB-Windows-${sizeGiB}GB.img"
         var diskUri: Uri? = null
         try {
+            val rootDocumentUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri)
+            )
             diskUri = DocumentsContract.createDocument(
                 context.contentResolver,
-                treeUri,
+                rootDocumentUri,
                 "application/octet-stream",
                 fileName
             ) ?: throw IllegalStateException("The USB provider could not create a disk file.")
