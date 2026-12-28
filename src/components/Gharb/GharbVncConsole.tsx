@@ -316,7 +316,6 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           className="block max-w-full h-auto mx-auto outline-none touch-none"
           onPointerDown={event => {
             event.currentTarget.focus();
-            keyboardInputRef.current?.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
             pointerMaskRef.current = event.button === 2 ? 4 : 1;
             sendPointer(event);
