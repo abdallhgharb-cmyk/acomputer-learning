@@ -712,6 +712,186 @@ class GharbVmPlugin : Plugin() {
         }.start()
     }
 
+    private fun vmProcessPreferences() =
+        context.getSharedPreferences("gharb_vm_process", Context.MODE_PRIVATE)
+
+    @PluginMethod
+    fun startWindowsVm(call: PluginCall) {
+        val installMode = call.getBoolean("installMode") ?: true
+        Thread {
+            var diskFd = -1
+            var isoFd = -1
+            var logFd = -1
+            try {
+                if (!isQemuEngineReady()) {
+                    throw IllegalStateException("جهّز محرك QEMU واختبره أولاً.")
+                }
+                val previousPid = vmProcessPreferences().getInt("pid", -1)
+                if (previousPid > 0 && GharbNativeProcess.poll(previousPid) == -1) {
+                    throw IllegalStateException("يوجد جهاز افتراضي يعمل بالفعل.")
+                }
+
+                val storage = externalDrivePreferences()
+                val diskRaw = storage.getString("external_disk_uri", null)
+                    ?: throw IllegalStateException("لم يتم إنشاء قرص USB افتراضي بعد.")
+                val diskUri = Uri.parse(diskRaw)
+                val diskSize = storage.getLong("external_disk_size", -1L)
+                if (diskSize < 32L * 1024L * 1024L * 1024L) {
+                    throw IllegalStateException("قرص Windows الخارجي يجب أن يكون 32GB على الأقل.")
+                }
+
+                val diskPfd = context.contentResolver.openFileDescriptor(diskUri, "rw")
+                    ?: throw IllegalStateException("تعذّر فتح قرص USB للقراءة والكتابة.")
+                diskFd = diskPfd.use { descriptor ->
+                    android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_CUR)
+                    descriptor.detachFd()
+                }
+
+                val inheritedFds = if (installMode) {
+                    val isoRaw = storage.getString("windows_iso_uri", null)
+                        ?: throw IllegalStateException("اختر ملف Windows ISO أولاً.")
+                    val isoUri = Uri.parse(isoRaw)
+                    validateWindowsIso(isoUri)
+                    val isoPfd = context.contentResolver.openFileDescriptor(isoUri, "r")
+                        ?: throw IllegalStateException("تعذّرت قراءة ملف Windows ISO.")
+                    isoFd = isoPfd.use { descriptor ->
+                        android.system.Os.lseek(descriptor.fileDescriptor, 32768L, android.system.OsConstants.SEEK_SET)
+                        descriptor.detachFd()
+                    }
+                    intArrayOf(diskFd, isoFd)
+                } else {
+                    intArrayOf(diskFd)
+                }
+
+                val runtime = qemuRuntimeDirectory()
+                val executable = File(runtime, "bin/qemu-system-x86_64")
+                val firmwareDirectory = File(runtime, "share/qemu")
+                val firmware = File(firmwareDirectory, "bios-256k.bin")
+                if (!executable.canExecute() || !firmware.isFile) {
+                    throw IllegalStateException("ملفات محرك QEMU أو BIOS غير مكتملة.")
+                }
+
+                val config = vmConfigJson()
+                val args = mutableListOf(
+                    "-name", "GHARB Windows 10",
+                    "-machine", "pc,accel=tcg",
+                    "-cpu", "qemu64",
+                    "-smp", config.getInt("cpuCores").toString(),
+                    "-m", config.getInt("ramMiB").toString(),
+                    "-L", firmwareDirectory.absolutePath,
+                    "-bios", firmware.absolutePath,
+                    "-drive", "file=/proc/self/fd/$diskFd,if=ide,format=raw,cache=none",
+                    "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
+                    "-rtc", "base=localtime",
+                    "-usb",
+                    "-device", "usb-tablet",
+                    "-device", "usb-kbd",
+                    "-netdev", "user,id=net0",
+                    "-device", "e1000,netdev=net0",
+                    "-vnc", "127.0.0.1:0,websocket=5700",
+                    "-monitor", "none",
+                    "-serial", "none",
+                    "-parallel", "none",
+                    "-no-reboot"
+                )
+                if (installMode) {
+                    args.add("-cdrom")
+                    args.add("/proc/self/fd/$isoFd")
+                }
+
+                val logDirectory = File(context.filesDir, "gharb/logs")
+                if (!logDirectory.exists() && !logDirectory.mkdirs()) {
+                    throw IllegalStateException("تعذّر إنشاء مجلد سجل GHARB.")
+                }
+                val logFile = File(logDirectory, "windows-vm.log")
+                val logPfd = android.os.ParcelFileDescriptor.open(
+                    logFile,
+                    android.os.ParcelFileDescriptor.MODE_CREATE or
+                        android.os.ParcelFileDescriptor.MODE_TRUNCATE or
+                        android.os.ParcelFileDescriptor.MODE_WRITE_ONLY
+                )
+                logFd = logPfd.use { it.detachFd() }
+
+                val environment = arrayOf(
+                    "LD_LIBRARY_PATH=${File(runtime, "lib").absolutePath}",
+                    "QEMU_DATADIR=${firmwareDirectory.absolutePath}",
+                    "HOME=${context.filesDir.absolutePath}",
+                    "TMPDIR=${context.cacheDir.absolutePath}",
+                    "ANDROID_ROOT=/system",
+                    "ANDROID_DATA=/data",
+                    "PATH=/system/bin"
+                )
+                val pid = GharbNativeProcess.start(
+                    executable.absolutePath,
+                    args.toTypedArray(),
+                    environment,
+                    runtime.absolutePath,
+                    inheritedFds,
+                    logFd
+                )
+                if (pid <= 0) {
+                    throw IllegalStateException("تعذّر تشغيل QEMU (native error $pid).")
+                }
+
+                Thread.sleep(900)
+                val immediateExit = GharbNativeProcess.poll(pid)
+                if (immediateExit != -1) {
+                    val log = if (logFile.isFile) logFile.readText().takeLast(3000) else ""
+                    throw IllegalStateException("توقف QEMU أثناء الإقلاع الأولي (code $immediateExit): $log")
+                }
+
+                vmProcessPreferences().edit()
+                    .putInt("pid", pid)
+                    .putBoolean("install_mode", installMode)
+                    .putLong("started_at", System.currentTimeMillis())
+                    .putString("log_path", logFile.absolutePath)
+                    .apply()
+
+                call.resolve(JSObject().apply {
+                    put("running", true)
+                    put("pid", pid)
+                    put("installMode", installMode)
+                    put("vncWebSocketPort", 5700)
+                    put("logPath", logFile.absolutePath)
+                })
+            } catch (error: Exception) {
+                call.reject("تعذّر تشغيل الكمبيوتر الافتراضي: ${error.message}")
+            } finally {
+                try { if (diskFd >= 0) android.system.Os.close(diskFd) } catch (_: Exception) {}
+                try { if (isoFd >= 0) android.system.Os.close(isoFd) } catch (_: Exception) {}
+                try { if (logFd >= 0) android.system.Os.close(logFd) } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
+    @PluginMethod
+    fun getWindowsVmStatus(call: PluginCall) {
+        val prefs = vmProcessPreferences()
+        val pid = prefs.getInt("pid", -1)
+        val running = try { pid > 0 && GharbNativeProcess.poll(pid) == -1 } catch (_: Exception) { false }
+        if (!running && pid > 0) prefs.edit().remove("pid").apply()
+        call.resolve(JSObject().apply {
+            put("running", running)
+            put("pid", if (running) pid else -1)
+            put("installMode", prefs.getBoolean("install_mode", true))
+            put("vncWebSocketPort", 5700)
+            put("logPath", prefs.getString("log_path", "") ?: "")
+        })
+    }
+
+    @PluginMethod
+    fun stopWindowsVm(call: PluginCall) {
+        val prefs = vmProcessPreferences()
+        val pid = prefs.getInt("pid", -1)
+        try {
+            if (pid > 0) GharbNativeProcess.stop(pid)
+            prefs.edit().remove("pid").apply()
+            call.resolve(JSObject().apply { put("stopped", true) })
+        } catch (error: Exception) {
+            call.reject("تعذّر إيقاف الكمبيوتر الافتراضي: ${error.message}")
+        }
+    }
+
     private fun vmConfigPreferences() =
         context.getSharedPreferences("gharb_vm_config", Context.MODE_PRIVATE)
 
