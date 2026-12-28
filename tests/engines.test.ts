@@ -106,11 +106,14 @@ describe('BrowserSearchNavigation', () => {
 
   it('keeps plain Chrome searches in the built-in live web browser', () => {
     const st = useSimulatorStore.getState();
-    const tabId = st.desktop.activeChromeTabId;
+    const tabId =
+      st.desktop.activeChromeTabId ||
+      st.desktop.chromeTabs?.[0]?.id ||
+      'chrome_tab_home';
     st.browserNavigate(tabId, 'firmware', 'chrome');
     const updated = useSimulatorStore
       .getState()
-      .desktop.chromeTabs.find((t) => t.id === tabId);
+      .desktop.chromeTabs?.find((t) => t.id === tabId);
     expect(updated?.url).toBe('https://www.google.com/search?igu=1&q=firmware');
   });
 });
