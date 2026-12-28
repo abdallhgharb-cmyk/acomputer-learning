@@ -319,7 +319,7 @@ export const GharbVmPanel: React.FC = () => {
             <div className="text-xs font-bold tracking-[0.2em] text-sky-300">GHARB VIRTUAL PC</div>
             <h1 className="text-2xl sm:text-3xl font-black">نواة الحاسوب الافتراضي GHARB</h1>
             <p className="text-sm text-slate-300 max-w-2xl leading-7">
-              طبقة التخزين والفحص الأولية داخل تطبيق تعلّم الكمبيوتر، مع إبقاء المحاكي التعليمي الحالي مستقلاً.
+              نواة حاسوب افتراضي تعمل بمحرك QEMU/TCG على Android ARM64، مع قرص خارجي وملف ISO وعرض VNC.
             </p>
           </div>
           <div className="w-16 h-16 rounded-2xl border border-sky-400/30 bg-sky-400/10 flex items-center justify-center shrink-0">
@@ -333,7 +333,7 @@ export const GharbVmPanel: React.FC = () => {
         <div className="space-y-1">
           <h2 className="font-bold text-amber-950">تنبيه تقني مهم</h2>
           <p className="text-sm text-amber-900 leading-6">
-            هذه المرحلة تنشئ ملفات أقراص خام وتفحص الهاتف فقط. محرك المعالج الافتراضي وUEFI وتعريفات الشاشة والتخزين والشبكة لم تُدمج بعد؛ لذلك لا يمكن تشغيل Windows أو تثبيت ملف ISO من هذه الشاشة حالياً.
+            تم بناء مسار تشغيل QEMU/TCG وربط أوامر بدء وإيقاف الآلة الافتراضية وواجهة VNC. لا نعتمد الجاهزية حتى يُبنى المحرك داخل APK ويجتاز اختبار تشغيل فعلي على الجهاز. تثبيت Windows نفسه لم يُتحقق منه بعد.
           </p>
         </div>
       </section>
@@ -412,7 +412,7 @@ export const GharbVmPanel: React.FC = () => {
           <div className="w-11 h-11 rounded-xl bg-sky-50 flex items-center justify-center"><HardDrive className="w-6 h-6 text-sky-700" /></div>
           <div>
             <h2 className="text-lg font-bold text-slate-900">إنشاء قرص Windows على USB</h2>
-            <p className="text-sm text-slate-500 mt-1">ينشئ ملف RAW على الوحدة الخارجية المحددة، وليس على ذاكرة الهاتف.</p>
+            <p className="text-sm text-slate-500 mt-1">ينشئ ملف قرص RAW بحجم 32 أو 64GB على وحدة USB/SSD المحددة، لا على ذاكرة الهاتف.</p>
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -426,7 +426,7 @@ export const GharbVmPanel: React.FC = () => {
           ))}
         </div>
         {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 flex items-center gap-2"><div className="flex-1 min-w-0">القرص الخارجي: <b dir="ltr" className="break-all">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)} · {externalDisk.randomAccess ? 'قراءة/كتابة عشوائية متاحة' : 'وحدة التخزين لا تدعم الوصول العشوائي'}</div><button type="button" onClick={() => void handleDeleteExternalDisk()} disabled={busy !== null} className="p-2 text-red-700 disabled:opacity-40" aria-label="حذف القرص الخارجي"><Trash2 className="w-4 h-4" /></button></div>}
-        <p className="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 leading-5">استخدم وحدة exFAT أو نظام ملفات يدعم الملفات الأكبر من 4GB. تأكد من وجود مساحة فارغة كافية. إنشاء الملف لا يعني أنه قابل للإقلاع بعد؛ محرك المحاكاة لم يُدمج بعد.</p>
+        <p className="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 leading-5">استخدم وحدة exFAT أو نظام ملفات يدعم الملفات الأكبر من 4GB، واترك مساحة فارغة كافية. سيُستخدم ملف RAW مباشرة كقرص للآلة الافتراضية؛ لا تفصل USB أثناء تشغيل Windows.</p>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
@@ -434,7 +434,7 @@ export const GharbVmPanel: React.FC = () => {
           <div className="w-11 h-11 rounded-xl bg-indigo-50 flex items-center justify-center"><Database className="w-6 h-6 text-indigo-700" /></div>
           <div>
             <h2 className="text-lg font-bold text-slate-900">اختيار ملف Windows 10 ISO</h2>
-            <p className="text-sm text-slate-500 mt-1">حدد ملف ISO من الهاتف أو USB واحفظ صلاحية قراءته.</p>
+            <p className="text-sm text-slate-500 mt-1">حدد ملف ISO صالحاً من الهاتف أو USB؛ يتحقق GHARB من توقيع ISO ويحفظ إذن القراءة.</p>
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
@@ -450,7 +450,7 @@ export const GharbVmPanel: React.FC = () => {
           </button>
           {windowsIso?.selected && <button type="button" disabled={busy !== null} onClick={() => void handleForgetWindowsIso()} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm disabled:opacity-40">إلغاء ISO</button>}
         </div>
-        <p className="text-xs text-slate-500 leading-5">هذه الخطوة تحفظ مرجع الملف وصلاحية قراءته فقط. لا يبدأ التثبيت أو الإقلاع قبل دمج محرك x86-64 وUEFI.</p>
+        <p className="text-xs text-slate-500 leading-5">يُعاد فحص ملف ISO عند فتح GHARB وعند بدء التثبيت. لا تفصل مكان حفظ ISO أثناء التشغيل.</p>
       </section>
 
       <GharbInstallWizard
@@ -502,7 +502,7 @@ export const GharbVmPanel: React.FC = () => {
         </div>
 
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 leading-6">
-          إنشاء الأقراص الداخلية متوقف مؤقتاً حتى لا نستهلك مساحة الهاتف. سنفعّل إنشاء قرص افتراضي على USB/SSD بعد دمج محرك المحاكاة ودعم الوصول العشوائي الآمن للملف.
+          يُفضّل استخدام قرص USB الخارجي لإبقاء مساحة الهاتف حرة؛ هذه القائمة القديمة مخصصة لحاويات داخلية فقط.
         </div>
 
         {notice && <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-start gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />{notice}</div>}
@@ -529,12 +529,13 @@ export const GharbVmPanel: React.FC = () => {
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-slate-900 text-white p-5">
-        <div className="font-bold">ما الذي ينقص لتشغيل Windows فعلياً؟</div>
+        <div className="font-bold">مراحل الإكمال والاختبار</div>
         <ol className="list-decimal list-inside text-sm text-slate-300 leading-7 mt-2 space-y-1">
-          <li>محرك تعليمات x86-64 يعمل على ARM64.</li>
-          <li>آلة افتراضية وإقلاع UEFI وأجهزة تخزين وشاشة ولوحة مفاتيح.</li>
-          <li>ربط صورة ISO بالقرص الافتراضي واختبار تثبيت Windows.</li>
-          <li>شبكة افتراضية وملفات مشتركة وتحسين الأداء على Redmi 14C.</li>
+          <li>اكتمال بناء QEMU ARM64 وإدراج runtime ومكتباته وBIOS داخل APK.</li>
+          <li>نجاح اختبار تشغيل x86 PC باستخدام TCG وفتح منفذ VNC المحلي.</li>
+          <li>اختبار حقيقي على Redmi 14C: إقلاع ISO والتعرّف على قرص USB.</li>
+          <li>إكمال تثبيت Windows، إعادة التشغيل، ثم الإقلاع من القرص بعد فصل ISO.</li>
+          <li>اختبار الثبات والحرارة والذاكرة وحفظ حالة النظام.</li>
         </ol>
       </section>
     </div>
