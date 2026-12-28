@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { GharbInstallWizard } from './GharbInstallWizard';
+import { GharbVncConsole } from './GharbVncConsole';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,6 +17,9 @@ import {
   chooseGharbExternalDrive,
   getGharbEngineBundleStatus,
   prepareGharbEngine,
+  getGharbWindowsVmStatus,
+  startGharbWindowsVm,
+  stopGharbWindowsVm,
   createGharbExternalDiskImage,
   getGharbExternalDiskStatus,
   deleteGharbExternalDiskImage,
@@ -54,6 +58,7 @@ export const GharbVmPanel: React.FC = () => {
   const [externalDrive, setExternalDrive] = useState<GharbExternalDriveStatus | null>(null);
   const [windowsIso, setWindowsIso] = useState<GharbIsoStatus | null>(null);
   const [engineBundleAvailable, setEngineBundleAvailable] = useState(false);
+  const [vmStatus, setVmStatus] = useState<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string } | null>(null);
   const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string; randomAccess: boolean } | null>(null);
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -66,24 +71,27 @@ export const GharbVmPanel: React.FC = () => {
       setLoading(false);
       setHost(null);
       setDisks([]);
+      setVmStatus(null);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const [hostInfo, diskState, externalState, isoState, externalDiskState, engineState] = await Promise.all([
+      const [hostInfo, diskState, externalState, isoState, externalDiskState, engineState, vmState] = await Promise.all([
         getGharbHostInfo(),
         listGharbDiskImages(),
         getGharbExternalDriveStatus(),
         getGharbWindowsIsoStatus(),
         getGharbExternalDiskStatus(),
         getGharbEngineBundleStatus(),
+        getGharbWindowsVmStatus(),
       ]);
       setHost(hostInfo);
       setDisks(diskState.disks);
       setExternalDrive(externalState);
       setWindowsIso(isoState);
       setEngineBundleAvailable(engineState.bundleAvailable);
+      setVmStatus(vmState);
       setExternalDisk(externalDiskState.selected ? { name: externalDiskState.name, sizeBytes: externalDiskState.sizeBytes, uri: externalDiskState.uri, randomAccess: externalDiskState.randomAccess } : null);
       setAvailableBytes(diskState.availableBytes);
     } catch (cause) {
@@ -166,6 +174,50 @@ export const GharbVmPanel: React.FC = () => {
       setBusy(null);
     }
   };
+
+  const handleStartWindowsVm = async () => {
+    setBusy('start-vm');
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await startGharbWindowsVm(true);
+      setVmStatus({
+        running: result.running,
+        pid: result.pid,
+        installMode: result.installMode,
+        vncWebSocketPort: result.vncWebSocketPort,
+        logPath: result.logPath,
+      });
+      setNotice('تم تشغيل محرك QEMU. جارٍ الاتصال بشاشة مثبت Windows.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر بدء تثبيت Windows.');
+      try { setVmStatus(await getGharbWindowsVmStatus()); } catch {}
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleStopWindowsVm = async () => {
+    setBusy('stop-vm');
+    setError(null);
+    try {
+      await stopGharbWindowsVm();
+      setVmStatus({ running: false, pid: -1, installMode: true, vncWebSocketPort: 5700, logPath: '' });
+      setNotice('تم إيقاف الكمبيوتر الافتراضي.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر إيقاف الكمبيوتر الافتراضي.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!vmStatus?.running || busy !== null) return;
+    const timer = window.setInterval(() => {
+      void getGharbWindowsVmStatus().then(setVmStatus).catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [vmStatus?.running, busy]);
 
   const handlePrepareEngine = async () => {
     if (!engineBundleAvailable) {
@@ -404,7 +456,10 @@ export const GharbVmPanel: React.FC = () => {
       <GharbInstallWizard
         nativeAvailable={nativeAvailable}
         engineReady={host?.engineReady === true}
-        installActionAvailable={false}
+        installActionAvailable={true}
+        vmRunning={vmStatus?.running === true}
+        startingVm={busy === 'start-vm'}
+        onInstall={() => void handleStartWindowsVm()}
         engineBundleAvailable={engineBundleAvailable}
         preparingEngine={busy === 'prepare-engine'}
         onPrepareEngine={() => void handlePrepareEngine()}
@@ -415,6 +470,19 @@ export const GharbVmPanel: React.FC = () => {
         diskRandomAccess={externalDisk?.randomAccess === true}
         diskSizeBytes={externalDisk?.sizeBytes ?? 0}
       />
+
+      {vmStatus?.running && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-sm font-bold text-emerald-700">الكمبيوتر الافتراضي يعمل · PID {vmStatus.pid}</div>
+            <button type="button" onClick={() => void handleStopWindowsVm()} disabled={busy !== null} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              {busy === 'stop-vm' ? 'جارٍ الإيقاف...' : 'إيقاف Windows VM'}
+            </button>
+          </div>
+          <GharbVncConsole running={vmStatus.running} port={vmStatus.vncWebSocketPort} />
+          <div className="text-xs text-slate-500 break-all" dir="ltr">Log: {vmStatus.logPath}</div>
+        </section>
+      )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
