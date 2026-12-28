@@ -376,10 +376,15 @@ class GharbVmPlugin : Plugin() {
             )?.use { it.moveToFirst() } == true
         } catch (_: Exception) { false }
         val randomAccess = try {
-            if (!exists || uri == null) false else {
+            if (!exists || uri == null || size <= 0L) false else {
                 context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
-                    android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_CUR)
-                    true
+                    val actualLength = android.system.Os.lseek(
+                        descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
+                    )
+                    android.system.Os.lseek(
+                        descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
+                    )
+                    actualLength >= size
                 } ?: false
             }
         } catch (_: Exception) { false }
@@ -753,7 +758,15 @@ class GharbVmPlugin : Plugin() {
                 val diskPfd = context.contentResolver.openFileDescriptor(diskUri, "rw")
                     ?: throw IllegalStateException("تعذّر فتح قرص USB للقراءة والكتابة.")
                 diskFd = diskPfd.use { descriptor ->
-                    android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_CUR)
+                    val actualLength = android.system.Os.lseek(
+                        descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
+                    )
+                    if (actualLength < diskSize) {
+                        throw IllegalStateException("ملف قرص USB أقصر من السعة المحفوظة؛ أعد إنشاء القرص.")
+                    }
+                    android.system.Os.lseek(
+                        descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
+                    )
                     descriptor.detachFd()
                 }
 
