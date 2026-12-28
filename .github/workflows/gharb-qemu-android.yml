@@ -68,7 +68,7 @@ jobs:
           readelf -h "$BIN" | grep -q 'AArch64'
           dpkg-deb -f "$DEB" Package Version Architecture Depends | tee build/qemu-package-control.txt
           dpkg-deb -f "$DEB" Architecture | grep -qx 'aarch64'
-          cp "$DEB" build/
+          cp "$DEB" build/gharb-qemu-android-arm64.deb
           cat > build/GHARB-QEMU-BUILD.txt <<EOF
           GHARB Android ARM64 QEMU engine candidate
           QEMU package version: ${QEMU_TERMUX_RECIPE_VERSION}
@@ -80,14 +80,14 @@ jobs:
           Status: native package built and ELF architecture checked; NOT yet packaged into GHARB APK or runtime-tested on Redmi 14C
           License: GPL-2.0; preserve corresponding source and notices when distributing
           EOF
-          sha256sum build/*.deb | tee build/SHA256SUMS.txt
+          sha256sum build/gharb-qemu-android-arm64.deb | tee build/SHA256SUMS.txt
 
       - name: Upload QEMU ARM64 build candidate
         uses: actions/upload-artifact@v4
         with:
           name: gharb-qemu-android-arm64-candidate
           path: |
-            build/*.deb
+            build/gharb-qemu-android-arm64.deb
             build/GHARB-QEMU-BUILD.txt
             build/SHA256SUMS.txt
             build/qemu-binary-file.txt
