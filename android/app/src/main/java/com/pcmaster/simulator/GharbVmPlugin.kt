@@ -19,10 +19,11 @@ import java.io.RandomAccessFile
 import java.util.zip.ZipInputStream
 
 /**
- * GHARB storage foundation.
+ * GHARB Android virtual PC host.
  *
- * This plugin only manages private raw disk-image containers and reports host
- * capabilities. It does NOT emulate a CPU, provide UEFI/devices, or boot Windows.
+ * Manages persistent ISO/USB access, RAM/CPU settings, QEMU runtime preparation,
+ * native guest process lifecycle and the local VNC console endpoint. Actual
+ * Windows installation and post-install guest boot still require on-device validation.
  */
 @CapacitorPlugin(name = "GharbVm")
 class GharbVmPlugin : Plugin() {
