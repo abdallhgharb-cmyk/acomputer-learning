@@ -658,10 +658,10 @@ class GharbVmPlugin : Plugin() {
         return output
     }
 
-    private fun verifyVncWebSocket(process: Process, port: Int) {
+    private fun verifyVncWebSocket(port: Int, processAlive: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 8000L
         var lastError: Exception? = null
-        while (System.currentTimeMillis() < deadline && process.isAlive) {
+        while (System.currentTimeMillis() < deadline && processAlive()) {
             try {
                 Socket().use { socket ->
                     socket.soTimeout = 2500
@@ -801,7 +801,7 @@ class GharbVmPlugin : Plugin() {
             throw IllegalStateException("QEMU could not boot the x86 PC using TCG/VGA: ${output.take(1200)}")
         }
         try {
-            verifyVncWebSocket(smoke, 5700)
+            verifyVncWebSocket(5700) { smoke.isAlive }
         } catch (error: Exception) {
             smoke.destroyForcibly()
             smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -965,6 +965,8 @@ class GharbVmPlugin : Plugin() {
                     "-m", config.getInt("ramMiB").toString(),
                     "-L", firmwareDirectory.absolutePath,
                     "-bios", firmware.absolutePath,
+                    "-vga", "std",
+                    "-k", "en-us",
                     "-drive", "file=/proc/self/fd/$diskFd,if=ide,format=raw,cache=writeback",
                     "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
                     "-display", "none",
@@ -1028,6 +1030,14 @@ class GharbVmPlugin : Plugin() {
                 if (immediateExit != -1) {
                     val log = if (logFile.isFile) logFile.readText().takeLast(3000) else ""
                     throw IllegalStateException("توقف QEMU أثناء الإقلاع الأولي (code $immediateExit): $log")
+                }
+
+                try {
+                    verifyVncWebSocket(5700) { GharbNativeProcess.poll(pid) == -1 }
+                } catch (error: Exception) {
+                    GharbNativeProcess.stop(pid)
+                    val log = if (logFile.isFile) logFile.readText().takeLast(3000) else ""
+                    throw IllegalStateException("بدأت عملية QEMU لكن شاشة VNC/RFB لم تصبح جاهزة: ${error.message}. $log")
                 }
 
                 val keepAliveIntent = Intent(context, GharbVmForegroundService::class.java)
