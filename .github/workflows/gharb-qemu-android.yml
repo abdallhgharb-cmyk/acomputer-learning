@@ -65,10 +65,10 @@ jobs:
             tar -czf /home/builder/termux-packages/build/gharb-qemu-runtime-libs.tar.gz \
               --exclude="*.a" --exclude="*.la" --exclude="*.pc" \
               --exclude="pkgconfig" --exclude="cmake" \
-              -C "$PREFIX" lib share/qemu
+              -C "$PREFIX" lib
           '
           test -s build/gharb-qemu-runtime-libs.tar.gz
-          tar -tzf build/gharb-qemu-runtime-libs.tar.gz | head -n 30 | tee build/qemu-runtime-files.txt
+          tar -tzf build/gharb-qemu-runtime-libs.tar.gz | sed -n "1,30p" | tee build/qemu-runtime-files.txt
 
       - name: Verify ARM64 package and x86-64 system target
         shell: bash
