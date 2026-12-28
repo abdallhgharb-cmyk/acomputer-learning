@@ -631,6 +631,18 @@ class GharbVmPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun getEngineBundleStatus(call: PluginCall) {
+        val available = try {
+            context.assets.open("gharb-qemu-runtime.zip").use { true }
+        } catch (_: Exception) { false }
+        call.resolve(JSObject().apply {
+            put("bundleAvailable", available)
+            put("engineReady", isQemuEngineReady())
+            put("version", qemuEnginePreferences().getString("version", "") ?: "")
+        })
+    }
+
+    @PluginMethod
     fun prepareEngine(call: PluginCall) {
         Thread {
             try {
