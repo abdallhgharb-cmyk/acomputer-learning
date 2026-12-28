@@ -41,11 +41,25 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
     }
 
     let disposed = false;
-    let handshake = 0;
-    let buffer = new Uint8Array(0);
-    const socket = new WebSocket(`ws://127.0.0.1:${port}`);
-    socket.binaryType = 'arraybuffer';
-    socketRef.current = socket;
+    let reconnectTimer: number | null = null;
+    let retryDelay = 750;
+    let activeSocket: WebSocket | null = null;
+
+    const connect = () => {
+      if (disposed) return;
+      let handshake = 0;
+      let buffer = new Uint8Array(0);
+      let disconnectReason = '';
+      const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+      socket.binaryType = 'arraybuffer';
+      activeSocket = socket;
+      socketRef.current = socket;
+      const connectionTimeout = window.setTimeout(() => {
+        if (socket.readyState === WebSocket.CONNECTING) {
+          disconnectReason = 'انتهت مهلة الاتصال بمنفذ شاشة GHARB؛ ستتم إعادة المحاولة';
+          socket.close();
+        }
+      }, 6000);
 
     const send = (bytes: Uint8Array) => {
       if (socket.readyState !== WebSocket.OPEN) return;
@@ -110,6 +124,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
         canvas.height = height;
       }
       setScreenSize(`${width} × ${height}`);
+      retryDelay = 750;
       setConnected(true);
       setStatus('متصل بشاشة GHARB');
       setPixelFormatAndEncodings();
@@ -243,7 +258,10 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
       }
     };
 
-    socket.onopen = () => setStatus('تم الاتصال بمنفذ شاشة GHARB، جارٍ التفاوض...');
+    socket.onopen = () => {
+      window.clearTimeout(connectionTimeout);
+      setStatus('اتصل GHARB بمنفذ العرض؛ جارٍ تفاوض RFB...');
+    };
     socket.onmessage = event => {
       if (disposed || !(event.data instanceof ArrayBuffer)) return;
       const incoming = new Uint8Array(event.data);
@@ -252,22 +270,33 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
       combined.set(incoming, buffer.length);
       buffer = combined;
       try { parseMessages(); } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'تعذّر تحليل تدفق شاشة VNC');
+        disconnectReason = error instanceof Error ? error.message : 'تعذّر تحليل تدفق شاشة VNC';
+        setStatus(disconnectReason);
         socket.close();
       }
     };
-    socket.onerror = () => setStatus('تعذّر الاتصال بشاشة VNC المحلية');
+    socket.onerror = () => {
+      disconnectReason = 'تعذّر الاتصال بشاشة GHARB المحلية؛ ستتم إعادة المحاولة';
+      setStatus(disconnectReason);
+    };
     socket.onclose = () => {
-      if (!disposed) {
-        setConnected(false);
-        setStatus('انقطع اتصال شاشة GHARB');
-        onDisconnect?.();
-      }
+      window.clearTimeout(connectionTimeout);
+      if (disposed) return;
+      setConnected(false);
+      setStatus(disconnectReason || 'انقطع اتصال شاشة GHARB؛ جارٍ إعادة الاتصال تلقائيًا');
+      if (socketRef.current === socket) socketRef.current = null;
+      onDisconnect?.();
+      const delay = retryDelay;
+      retryDelay = Math.min(retryDelay * 2, 5000);
+      reconnectTimer = window.setTimeout(connect, delay);
+    };
     };
 
+    connect();
     return () => {
       disposed = true;
-      socket.close();
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      activeSocket?.close();
       socketRef.current = null;
     };
   }, [running, port, onDisconnect]);
@@ -309,7 +338,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           <div className="text-xs text-slate-400 mt-1">{status}{screenSize ? ` · ${screenSize}` : ''}</div>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => keyboardInputRef.current?.focus()} disabled={!connected} className="rounded-lg bg-slate-700 px-3 py-2 text-xs text-white disabled:opacity-40">لوحة المفاتيح</button>
+          <button type="button" onClick={() => keyboardInputRef.current?.focus()} className="rounded-lg bg-slate-700 px-3 py-2 text-xs text-white">لوحة المفاتيح</button>
           <span className={connected ? 'rounded-full bg-emerald-500/20 px-3 py-1 text-xs text-emerald-300' : 'rounded-full bg-amber-500/20 px-3 py-1 text-xs text-amber-200'}>
             {connected ? 'متصل' : 'غير متصل'}
           </span>
@@ -375,7 +404,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           event.currentTarget.value = '';
         }}
       />
-      <p className="text-xs text-slate-400">المس الشاشة للتحكم بالفأرة. اضغط زر لوحة المفاتيح لإظهار لوحة الهاتف، أو استخدم لوحة مفاتيح Bluetooth. يدعم هذا العارض ترميز RFB الخام.</p>
+      <p className="text-xs text-slate-400">المس الشاشة للتحكم بالفأرة. زر لوحة المفاتيح يفتح لوحة الهاتف، وتُرسل المفاتيح عند اتصال شاشة VNC. يعيد GHARB محاولة الاتصال تلقائيًا عند انقطاعه.</p>
     </section>
   );
 };
