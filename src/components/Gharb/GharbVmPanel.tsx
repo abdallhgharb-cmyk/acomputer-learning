@@ -380,6 +380,7 @@ export const GharbVmPanel: React.FC = () => {
       <GharbInstallWizard
         nativeAvailable={nativeAvailable}
         engineReady={host?.engineReady === true}
+        installActionAvailable={false}
         isoSelected={windowsIso?.selected === true}
         isoReadable={windowsIso?.readable === true}
         isoValidated={windowsIso?.validated === true}
