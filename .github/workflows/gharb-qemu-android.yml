@@ -53,6 +53,23 @@ jobs:
           set -euo pipefail
           ./scripts/run-docker.sh ./build-package.sh -I -a aarch64 qemu-system-x86-64-headless
 
+      - name: Collect Android runtime libraries and QEMU firmware from Termux prefix
+        working-directory: native/termux-packages
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          ./scripts/run-docker.sh bash -lc '
+            set -euo pipefail
+            PREFIX=/data/data/com.termux/files/usr
+            test -d "$PREFIX/lib"
+            tar -czf /home/builder/termux-packages/build/gharb-qemu-runtime-libs.tar.gz \
+              --exclude="*.a" --exclude="*.la" --exclude="*.pc" \
+              --exclude="pkgconfig" --exclude="cmake" \
+              -C "$PREFIX" lib share/qemu
+          '
+          test -s build/gharb-qemu-runtime-libs.tar.gz
+          tar -tzf build/gharb-qemu-runtime-libs.tar.gz | head -n 30 | tee build/qemu-runtime-files.txt
+
       - name: Verify ARM64 package and x86-64 system target
         shell: bash
         run: |
@@ -100,5 +117,7 @@ jobs:
             build/qemu-package-control.txt
             build/qemu-binary-needed.txt
             build/source/
+            native/termux-packages/build/gharb-qemu-runtime-libs.tar.gz
+            native/termux-packages/build/qemu-runtime-files.txt
           if-no-files-found: error
           retention-days: 30
