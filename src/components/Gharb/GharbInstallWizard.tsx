@@ -7,12 +7,14 @@ type Props = {
   engineReady: boolean;
   isoSelected: boolean;
   isoReadable: boolean;
+  isoValidated: boolean;
   diskSelected: boolean;
+  diskRandomAccess: boolean;
   diskSizeBytes: number;
 };
 
 export const GharbInstallWizard: React.FC<Props> = ({
-  nativeAvailable, engineReady, isoSelected, isoReadable, diskSelected, diskSizeBytes,
+  nativeAvailable, engineReady, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes,
 }) => {
   const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 1536, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
   const [busy, setBusy] = useState(false);
@@ -34,8 +36,8 @@ export const GharbInstallWizard: React.FC<Props> = ({
     } finally { setBusy(false); }
   };
 
-  const diskReady = diskSelected && diskSizeBytes >= 32 * 1024 ** 3;
-  const mediaReady = isoSelected && isoReadable && diskReady;
+  const diskReady = diskSelected && diskRandomAccess && diskSizeBytes >= 32 * 1024 ** 3;
+  const mediaReady = isoSelected && isoReadable && isoValidated && diskReady;
   const canInstall = nativeAvailable && engineReady && mediaReady;
 
   return (
@@ -63,8 +65,8 @@ export const GharbInstallWizard: React.FC<Props> = ({
 
       <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
         <div className="font-bold text-slate-900">فحص ملفات التثبيت</div>
-        <div className={isoSelected && isoReadable ? 'text-emerald-700' : 'text-amber-700'}>{isoSelected && isoReadable ? '✓ ملف ISO محدد وقابل للقراءة' : '• اختر ملف Windows ISO أولاً'}</div>
-        <div className={diskReady ? 'text-emerald-700' : 'text-amber-700'}>{diskReady ? '✓ قرص خارجي 32GB أو أكبر محدد' : '• أنشئ قرصاً خارجياً بحجم 32GB على الأقل'}</div>
+        <div className={isoSelected && isoReadable ? 'text-emerald-700' : 'text-amber-700'}>{isoSelected && isoReadable && isoValidated ? '✓ ملف ISO اجتاز فحص التوقيع البنيوي' : '• اختر Windows ISO واجتز فحص التوقيع أولاً'}</div>
+        <div className={diskReady ? 'text-emerald-700' : 'text-amber-700'}>{diskReady ? '✓ قرص خارجي 32GB أو أكبر ويدعم الوصول العشوائي' : '• نحتاج قرصاً 32GB على الأقل ويدعم القراءة/الكتابة العشوائية'}</div>
         <div className={engineReady ? 'text-emerald-700' : 'text-amber-700'}>{engineReady ? '✓ محرك المحاكاة جاهز' : '• محرك x86-64/TCG وUEFI غير مدمج بعد'}</div>
       </div>
 
