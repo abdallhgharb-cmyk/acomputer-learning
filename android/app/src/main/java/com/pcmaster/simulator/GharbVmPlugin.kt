@@ -475,4 +475,53 @@ class GharbVmPlugin : Plugin() {
     }
 
 
+    private fun vmConfigPreferences() =
+        context.getSharedPreferences("gharb_vm_config", Context.MODE_PRIVATE)
+
+    private fun vmConfigJson(): JSObject {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val memoryInfo = android.app.ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memoryInfo)
+        val availableMiB = (memoryInfo.availMem / (1024L * 1024L)).toInt()
+        // Reserve at least 1.5 GiB for Android and cap the first GHARB profile at 3 GiB.
+        val maxRamMiB = (availableMiB - 1536).coerceIn(512, 3072)
+        val maxCpuCores = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        val prefs = vmConfigPreferences()
+        val ramMiB = (prefs.getInt("ram_mib", 1536)).coerceIn(512, maxRamMiB)
+        val cpuCores = (prefs.getInt("cpu_cores", 2)).coerceIn(1, maxCpuCores)
+        return JSObject().apply {
+            put("ramMiB", ramMiB)
+            put("cpuCores", cpuCores)
+            put("maxRamMiB", maxRamMiB)
+            put("maxCpuCores", maxCpuCores)
+        }
+    }
+
+    @PluginMethod
+    fun getVmConfig(call: PluginCall) {
+        call.resolve(vmConfigJson())
+    }
+
+    @PluginMethod
+    fun setVmConfig(call: PluginCall) {
+        val requestedRam = call.getInt("ramMiB")
+        val requestedCores = call.getInt("cpuCores")
+        if (requestedRam == null || requestedCores == null) {
+            call.reject("Both RAM and CPU core values are required.")
+            return
+        }
+        val current = vmConfigJson()
+        val maxRam = current.getInteger("maxRamMiB")
+        val maxCores = current.getInteger("maxCpuCores")
+        if (requestedRam !in 512..maxRam || requestedRam % 256 != 0 || requestedCores !in 1..maxCores) {
+            call.reject("Requested VM resources exceed the safe host limits.")
+            return
+        }
+        vmConfigPreferences().edit()
+            .putInt("ram_mib", requestedRam)
+            .putInt("cpu_cores", requestedCores)
+            .apply()
+        call.resolve(vmConfigJson())
+    }
+
 }
