@@ -8,14 +8,22 @@ The existing PC MASTER training simulator must remain intact. GHARB is a separat
 
 ## Architecture decision
 
-The Redmi 14C is an ARM64 host, while the requested Windows guest is x86-64. The guest and host instruction sets differ. A KVM device node, even if exposed by Android, does not translate x86-64 guest instructions into ARM instructions. Therefore this target needs a software CPU translator (interpreter first, then a dynamic recompiler/JIT) and a complete virtual PC model.
+The Redmi 14C is an ARM64 host while the requested Windows 10 guest is x86-64. The guest therefore needs software CPU translation; KVM device visibility alone cannot accelerate an x86-64 guest on ARM64.
 
-QEMU's public documentation is used only as a technical reference for the categories of CPU emulation and machine components. This project does not package the QEMU application or use an external VM app:
-- CPU emulation overview: https://www.qemu.org/docs/master/about/emulation.html
-- System emulation model and accelerators: https://www.qemu.org/docs/master/system/introduction.html
-- Supported build host architectures: https://www.qemu.org/docs/master/about/build-platforms.html
+GHARB will use the upstream, open-source QEMU TCG implementation as its CPU translation and virtual-machine foundation, built and integrated into the Android application. We will not attempt to reimplement the x86-64 instruction set, paging, privilege levels, UEFI, PCI, ACPI and device models from scratch: that would be a separate multi-year emulator project and would not produce a reliable Windows installer in this project.
 
-The implementation goal is an independently written GHARB engine, with its own interfaces, tests and Android integration.
+Integration requirements:
+- Pin a reviewed QEMU source release/commit and preserve its license notices and corresponding source offer.
+- Build the required ARM64 Android native libraries with a reproducible NDK toolchain and documented patches.
+- Expose a narrow JNI interface for VM lifecycle, RAM/CPU configuration, ISO attachment, block storage, display and input.
+- Use a UEFI firmware image and a documented virtual machine machine type.
+- Keep engine readiness false until the native library, firmware and minimum devices are present and smoke-tested.
+- Do not download or execute arbitrary native binaries at runtime.
+
+References:
+- QEMU system emulation: https://www.qemu.org/docs/master/system/introduction.html
+- QEMU TCG: https://www.qemu.org/docs/master/devel/tcg.html
+- QEMU licensing: https://www.qemu.org/docs/master/about/license.html
 
 ## Required milestones
 
@@ -25,11 +33,9 @@ The implementation goal is an independently written GHARB engine, with its own i
 - Do not interpret KVM visibility as x86-64 acceleration.
 
 ### 2. x86-64 CPU core
-- Implement architectural state: general registers, RIP, RFLAGS, control registers, segment state and descriptor tables.
-- Implement instruction decoding and execution with deterministic unit tests.
-- Add exceptions, privilege levels, paging and x86-64 long mode.
-- Add an ARM64 native-code JIT only after the interpreter is correct.
-- Keep unsupported instructions explicit; never silently pretend they executed.
+- Pin and build upstream QEMU TCG for the Android ARM64 host.
+- Add JNI lifecycle/configuration and block-device/ISO interfaces.
+- Keep unsupported host/device combinations explicit; never report a guest boot when the engine has not started.
 
 ### 3. Virtual PC and firmware
 - Guest physical memory map and RAM allocator.
