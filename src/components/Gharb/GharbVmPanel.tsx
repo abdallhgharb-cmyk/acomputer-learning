@@ -60,11 +60,23 @@ export const GharbVmPanel: React.FC = () => {
   const [engineBundleAvailable, setEngineBundleAvailable] = useState(false);
   const [vmStatus, setVmStatus] = useState<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string } | null>(null);
   const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string; randomAccess: boolean } | null>(null);
+  const [preferredDiskLocation, setPreferredDiskLocation] = useState<'internal' | 'external'>('internal');
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const minimumVmDiskBytes = 32 * 1024 ** 3;
+  const internalDisk = disks.find(disk => disk.sizeBytes >= minimumVmDiskBytes) ?? null;
+  const usableExternalDisk = externalDisk?.randomAccess && externalDisk.sizeBytes >= minimumVmDiskBytes ? externalDisk : null;
+  const vmDiskLocation = preferredDiskLocation === 'external' && usableExternalDisk
+    ? 'external'
+    : internalDisk
+      ? 'internal'
+      : usableExternalDisk
+        ? 'external'
+        : preferredDiskLocation;
+  const activeVmDisk = vmDiskLocation === 'internal' ? internalDisk : usableExternalDisk;
 
   const refresh = useCallback(async () => {
     if (!nativeAvailable) {
@@ -180,7 +192,7 @@ export const GharbVmPanel: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
-      const result = await startGharbWindowsVm(installMode);
+      const result = await startGharbWindowsVm(installMode, vmDiskLocation === 'internal' ? internalDisk?.id : undefined);
       setVmStatus({
         running: result.running,
         pid: result.pid,
@@ -188,7 +200,7 @@ export const GharbVmPanel: React.FC = () => {
         vncWebSocketPort: result.vncWebSocketPort,
         logPath: result.logPath,
       });
-      setNotice(installMode ? 'تم تشغيل محرك QEMU. جارٍ الاتصال بشاشة مثبت Windows.' : 'تم تشغيل Windows من قرص USB الافتراضي.');
+      setNotice(installMode ? 'تم تشغيل محرك QEMU. جارٍ الاتصال بشاشة مثبت Windows.' : `تم تشغيل Windows من القرص ${vmDiskLocation === 'internal' ? 'الداخلي' : 'الخارجي'}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر بدء تثبيت Windows.');
       try { setVmStatus(await getGharbWindowsVmStatus()); } catch {}
@@ -319,7 +331,7 @@ export const GharbVmPanel: React.FC = () => {
             <div className="text-xs font-bold tracking-[0.2em] text-sky-300">GHARB VIRTUAL PC</div>
             <h1 className="text-2xl sm:text-3xl font-black">نواة الحاسوب الافتراضي GHARB</h1>
             <p className="text-sm text-slate-300 max-w-2xl leading-7">
-              نواة حاسوب افتراضي تعمل بمحرك QEMU/TCG على Android ARM64، مع قرص خارجي وملف ISO وعرض VNC.
+              نواة حاسوب افتراضي تعمل بمحرك QEMU/TCG على Android ARM64، مع قرص داخلي افتراضي افتراضيًا، وملف ISO وعرض VNC.
             </p>
           </div>
           <div className="w-16 h-16 rounded-2xl border border-sky-400/30 bg-sky-400/10 flex items-center justify-center shrink-0">
@@ -403,7 +415,8 @@ export const GharbVmPanel: React.FC = () => {
             <button type="button" disabled={busy !== null} onClick={() => void handleForgetExternalDrive()} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm disabled:opacity-40">إلغاء الاختيار</button>
           )}
         </div>
-        <p className="text-xs text-slate-500 leading-5">هذه الخطوة تحفظ إذن Android الدائم للمجلد. إنشاء القرص الخارجي متاح في القسم التالي؛ ربطه بمحرك المحاكاة لم يُنفذ بعد.</p>
+        {usableExternalDisk && <button type="button" onClick={() => setPreferredDiskLocation('external')} className={`w-full rounded-xl px-4 py-3 text-sm font-bold ${vmDiskLocation === 'external' ? 'bg-emerald-100 text-emerald-800' : 'border border-slate-300 text-slate-700'}`}>{vmDiskLocation === 'external' ? 'USB / SSD هو القرص المحدد حاليًا' : 'استخدام قرص USB / SSD بدل القرص الداخلي'}</button>}
+        <p className="text-xs text-slate-500 leading-5">USB / SSD خيار إضافي. عند وجود قرص داخلي صالح يستخدمه GHARB افتراضيًا، ويمكن اختيار القرص الخارجي من هنا.</p>
       </section>
 
 
@@ -466,9 +479,10 @@ export const GharbVmPanel: React.FC = () => {
         isoSelected={windowsIso?.selected === true}
         isoReadable={windowsIso?.readable === true}
         isoValidated={windowsIso?.validated === true}
-        diskSelected={externalDisk !== null}
-        diskRandomAccess={externalDisk?.randomAccess === true}
-        diskSizeBytes={externalDisk?.sizeBytes ?? 0}
+        diskSelected={activeVmDisk !== null}
+        diskRandomAccess={vmDiskLocation === 'internal' ? internalDisk !== null : usableExternalDisk?.randomAccess === true}
+        diskSizeBytes={activeVmDisk?.sizeBytes ?? 0}
+        diskLocationLabel={vmDiskLocation === 'internal' ? 'الداخلي في ذاكرة الهاتف' : 'USB / SSD الخارجي'}
       />
 
       {vmStatus?.running && (
@@ -484,9 +498,9 @@ export const GharbVmPanel: React.FC = () => {
         </section>
       )}
 
-      {host?.engineReady && externalDisk?.randomAccess && !vmStatus?.running && (
+      {host?.engineReady && activeVmDisk && !vmStatus?.running && (
         <button type="button" onClick={() => void handleStartWindowsVm(false)} disabled={busy !== null} className="w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-4 text-sm font-bold text-emerald-800 disabled:opacity-40">
-          {busy === 'start-vm' ? 'جارٍ تشغيل Windows...' : 'تشغيل Windows المثبّت من قرص USB'}
+          {busy === 'start-vm' ? 'جارٍ تشغيل Windows...' : `تشغيل Windows المثبّت من القرص ${vmDiskLocation === 'internal' ? 'الداخلي' : 'الخارجي'}`}
         </button>
       )}
 
@@ -501,9 +515,19 @@ export const GharbVmPanel: React.FC = () => {
           </button>
         </div>
 
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 leading-6">
-          يُفضّل استخدام قرص USB الخارجي لإبقاء مساحة الهاتف حرة؛ هذه القائمة القديمة مخصصة لحاويات داخلية فقط.
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 leading-6 space-y-2">
+          <div>{internalDisk ? <>القرص الداخلي الافتراضي: <b dir="ltr">{internalDisk.name}</b> · {diskSizeLabel(internalDisk.sizeBytes)}.</> : 'لا يوجد قرص داخلي بسعة 32GB أو أكثر حتى الآن.'}</div>
+          <div>{vmDiskLocation === 'internal' && internalDisk ? 'هذا القرص هو المحدد لتثبيت Windows وتشغيله.' : 'سيُستخدم قرص USB / SSD المحدد عند بدء المحاكاة.'}</div>
+          {internalDisk && <button type="button" onClick={() => setPreferredDiskLocation('internal')} className={`w-full rounded-xl px-4 py-2 text-sm font-bold ${vmDiskLocation === 'internal' ? 'bg-emerald-200 text-emerald-900' : 'border border-emerald-300 text-emerald-800'}`}>{vmDiskLocation === 'internal' ? 'القرص الداخلي هو المحدد' : 'استخدام القرص الداخلي'}</button>}
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {[32, 64].map((size) => (
+            <button key={size} type="button" disabled={!nativeAvailable || availableBytes < size * 1024 ** 3 + 2 * 1024 ** 3 || busy !== null || vmStatus?.running === true} onClick={() => void handleCreateDisk(size as 32 | 64)} className="min-h-12 rounded-xl bg-indigo-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-40">
+              {busy === `create-${size}` ? 'جارٍ إنشاء القرص الداخلي...' : `إنشاء قرص داخلي ${size} GB`}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">المساحة الحرة داخل مساحة التطبيق: {formatBytes(availableBytes)}. يحتاج إنشاء القرص إلى المساحة المطلوبة مع احتياطي 2GB.</p>
 
         {notice && <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-start gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />{notice}</div>}
         {error && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
@@ -533,7 +557,7 @@ export const GharbVmPanel: React.FC = () => {
         <ol className="list-decimal list-inside text-sm text-slate-300 leading-7 mt-2 space-y-1">
           <li>اكتمال بناء QEMU ARM64 وإدراج runtime ومكتباته وBIOS داخل APK.</li>
           <li>نجاح اختبار تشغيل x86 PC باستخدام TCG وفتح منفذ VNC المحلي.</li>
-          <li>اختبار حقيقي على Redmi 14C: إقلاع ISO والتعرّف على قرص USB.</li>
+          <li>اختبار حقيقي على Redmi 14C: إقلاع ISO والتعرّف على القرص الداخلي أو USB المحدد.</li>
           <li>إكمال تثبيت Windows، إعادة التشغيل، ثم الإقلاع من القرص بعد فصل ISO.</li>
           <li>اختبار الثبات والحرارة والذاكرة وحفظ حالة النظام.</li>
         </ol>

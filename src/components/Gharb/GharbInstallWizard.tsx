@@ -18,10 +18,11 @@ type Props = {
   diskSelected: boolean;
   diskRandomAccess: boolean;
   diskSizeBytes: number;
+  diskLocationLabel: string;
 };
 
 export const GharbInstallWizard: React.FC<Props> = ({
-  nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, vmRunning, startingVm, onInstall, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes,
+  nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, vmRunning, startingVm, onInstall, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes, diskLocationLabel,
 }) => {
   const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 2048, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
   const [savedConfig, setSavedConfig] = useState({ ramMiB: 2048, cpuCores: 2 });
@@ -84,7 +85,7 @@ export const GharbInstallWizard: React.FC<Props> = ({
       <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
         <div className="font-bold text-slate-900">فحص ملفات التثبيت</div>
         <div className={isoSelected && isoReadable ? 'text-emerald-700' : 'text-amber-700'}>{isoSelected && isoReadable && isoValidated ? '✓ ملف ISO اجتاز فحص التوقيع البنيوي' : '• اختر Windows ISO واجتز فحص التوقيع أولاً'}</div>
-        <div className={diskReady ? 'text-emerald-700' : 'text-amber-700'}>{diskReady ? '✓ قرص خارجي 32GB أو أكبر ويدعم الوصول العشوائي' : '• نحتاج قرصاً 32GB على الأقل ويدعم القراءة/الكتابة العشوائية'}</div>
+        <div className={diskReady ? 'text-emerald-700' : 'text-amber-700'}>{diskReady ? `✓ القرص ${diskLocationLabel} بسعة 32GB أو أكبر وجاهز للوصول العشوائي` : '• أنشئ قرصًا داخليًا 32GB على الأقل أو اختر قرص USB صالحًا'}</div>
         <div className={engineReady ? 'text-emerald-700' : 'text-amber-700'}>{engineReady ? '✓ محرك المحاكاة متاح' : '• محرك x86-64/TCG لم يجتز اختبار الجاهزية بعد'}</div>
         <div className="text-xs text-slate-500">{engineBundleAvailable ? 'حزمة QEMU موجودة داخل APK؛ لم تُجرّب بعد.' : 'حزمة QEMU الأصلية لم تُضمّن في APK بعد.'}</div>
         <button type="button" onClick={onPrepareEngine} disabled={!nativeAvailable || !engineBundleAvailable || engineReady || preparingEngine} className="w-full rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-sky-800 disabled:opacity-40">
@@ -97,7 +98,7 @@ export const GharbInstallWizard: React.FC<Props> = ({
       </button>
       <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-5">
         <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5"/>
-عند نجاح الفحوص، يبدأ هذا الزر محرك QEMU باستخدام ملف ISO والقرص الخارجي المحددين. سيظهر بعد ذلك عرض الشاشة الافتراضية. نجاح بدء المحرك لا يضمن اكتمال تثبيت Windows؛ يجب متابعة شاشة المثبّت.
+عند نجاح الفحوص، يبدأ هذا الزر محرك QEMU باستخدام ملف ISO والقرص الداخلي أو USB المحدد. سيظهر بعد ذلك عرض الشاشة الافتراضية. نجاح بدء المحرك لا يضمن اكتمال تثبيت Windows؛ يجب متابعة شاشة المثبّت.
       </div>
       {saved && <div className="text-xs text-emerald-700">تم حفظ إعدادات الذاكرة والأنوية على الجهاز.</div>}
       {error && <div role="alert" className="text-xs text-red-700">{error}</div>}

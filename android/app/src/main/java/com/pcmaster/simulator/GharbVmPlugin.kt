@@ -21,7 +21,7 @@ import java.util.zip.ZipInputStream
 /**
  * GHARB Android virtual PC host.
  *
- * Manages persistent ISO/USB access, RAM/CPU settings, QEMU runtime preparation,
+ * Manages internal/external disk images, persistent ISO access, RAM/CPU settings, QEMU runtime preparation,
  * native guest process lifecycle and the local VNC console endpoint. Actual
  * Windows installation and post-install guest boot still require on-device validation.
  */
@@ -769,27 +769,60 @@ class GharbVmPlugin : Plugin() {
                 }
 
                 val storage = externalDrivePreferences()
-                val diskRaw = storage.getString("external_disk_uri", null)
-                    ?: throw IllegalStateException("لم يتم إنشاء قرص USB افتراضي بعد.")
-                val diskUri = Uri.parse(diskRaw)
-                val diskSize = storage.getLong("external_disk_size", -1L)
-                if (diskSize < 32L * 1024L * 1024L * 1024L) {
-                    throw IllegalStateException("قرص Windows الخارجي يجب أن يكون 32GB على الأقل.")
-                }
-
-                val diskPfd = context.contentResolver.openFileDescriptor(diskUri, "rw")
-                    ?: throw IllegalStateException("تعذّر فتح قرص USB للقراءة والكتابة.")
-                diskFd = diskPfd.use { descriptor ->
-                    val actualLength = android.system.Os.lseek(
-                        descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
-                    )
-                    if (actualLength < diskSize) {
-                        throw IllegalStateException("ملف قرص USB أقصر من السعة المحفوظة؛ أعد إنشاء القرص.")
+                val minimumDiskBytes = 32L * 1024L * 1024L * 1024L
+                val requestedDiskId = call.getString("diskId")?.trim().orEmpty()
+                if (requestedDiskId.isNotEmpty()) {
+                    val diskId = safeDiskId(requestedDiskId)
+                    if (diskId.isBlank() || diskId != requestedDiskId) {
+                        throw IllegalArgumentException("معرّف القرص الداخلي غير صالح.")
                     }
-                    android.system.Os.lseek(
-                        descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
+                    val internalRoot = diskDirectory().canonicalFile
+                    val internalDisk = File(internalRoot, "$diskId.img").canonicalFile
+                    if (internalDisk.parentFile != internalRoot || !internalDisk.isFile) {
+                        throw IllegalStateException("لم يتم العثور على ملف القرص الداخلي المحدد.")
+                    }
+                    if (internalDisk.length() < minimumDiskBytes) {
+                        throw IllegalStateException("القرص الداخلي يجب أن تكون سعته 32GB على الأقل.")
+                    }
+                    val diskPfd = android.os.ParcelFileDescriptor.open(
+                        internalDisk,
+                        android.os.ParcelFileDescriptor.MODE_READ_WRITE
                     )
-                    descriptor.detachFd()
+                    diskFd = diskPfd.use { descriptor ->
+                        val actualLength = android.system.Os.lseek(
+                            descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
+                        )
+                        if (actualLength < minimumDiskBytes) {
+                            throw IllegalStateException("ملف القرص الداخلي أقصر من 32GB.")
+                        }
+                        android.system.Os.lseek(
+                            descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
+                        )
+                        descriptor.detachFd()
+                    }
+                } else {
+                    val diskRaw = storage.getString("external_disk_uri", null)
+                        ?: throw IllegalStateException("أنشئ قرصًا داخليًا 32GB أو اختر قرص USB خارجيًا.")
+                    val diskUri = Uri.parse(diskRaw)
+                    val diskSize = storage.getLong("external_disk_size", -1L)
+                    if (diskSize < minimumDiskBytes) {
+                        throw IllegalStateException("قرص Windows الخارجي يجب أن يكون 32GB على الأقل.")
+                    }
+
+                    val diskPfd = context.contentResolver.openFileDescriptor(diskUri, "rw")
+                        ?: throw IllegalStateException("تعذّر فتح قرص USB للقراءة والكتابة.")
+                    diskFd = diskPfd.use { descriptor ->
+                        val actualLength = android.system.Os.lseek(
+                            descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
+                        )
+                        if (actualLength < diskSize) {
+                            throw IllegalStateException("ملف قرص USB أقصر من السعة المحفوظة؛ أعد إنشاء القرص.")
+                        }
+                        android.system.Os.lseek(
+                            descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
+                        )
+                        descriptor.detachFd()
+                    }
                 }
 
                 val inheritedFds = if (installMode) {
