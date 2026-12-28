@@ -829,7 +829,8 @@ class GharbVmPlugin : Plugin() {
 
         val probe = File(context.cacheDir, "gharb-fdset-smoke-${System.currentTimeMillis()}.img")
         val log = File(root, "qemu-fdset-smoke.log")
-        var probeFd = -1
+        var probeDiskFd = -1
+        var probeIsoFd = -1
         var logFd = -1
         var pid = -1
         try {
@@ -837,13 +838,18 @@ class GharbVmPlugin : Plugin() {
                 image.setLength(4L * 1024L * 1024L)
                 image.fd.sync()
             }
-            val probeDescriptor = android.os.ParcelFileDescriptor.open(
+            val probeDiskDescriptor = android.os.ParcelFileDescriptor.open(
                 probe,
                 android.os.ParcelFileDescriptor.MODE_READ_WRITE
             )
-            probeFd = probeDescriptor.use { it.detachFd() }
-            if (probeFd <= 2) {
-                throw IllegalStateException("The fdset probe did not receive a usable file descriptor.")
+            probeDiskFd = probeDiskDescriptor.use { it.detachFd() }
+            val probeIsoDescriptor = android.os.ParcelFileDescriptor.open(
+                probe,
+                android.os.ParcelFileDescriptor.MODE_READ_ONLY
+            )
+            probeIsoFd = probeIsoDescriptor.use { it.detachFd() }
+            if (probeDiskFd <= 2 || probeIsoFd <= 2 || probeDiskFd == probeIsoFd) {
+                throw IllegalStateException("The fdset probe did not receive distinct read-write and read-only descriptors.")
             }
 
             val logDescriptor = android.os.ParcelFileDescriptor.open(
@@ -864,10 +870,12 @@ class GharbVmPlugin : Plugin() {
                 "-vga", "std",
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
-                "-add-fd", "fd=$probeFd,set=97,opaque=rdwr:gharb-fdset-disk-smoke",
+                // Match QEMU's documented fdset pattern: both access modes share one set,
+                // and QEMU selects the descriptor whose O_ACCMODE matches each drive.
+                "-add-fd", "fd=$probeDiskFd,set=97,opaque=rdwr:gharb-fdset-disk-smoke",
+                "-add-fd", "fd=$probeIsoFd,set=97,opaque=rdonly:gharb-fdset-cdrom-smoke",
                 "-drive", "file=/dev/fdset/97,if=ide,index=0,format=raw,cache=writeback",
-                "-add-fd", "fd=$probeFd,set=98,opaque=rdonly:gharb-fdset-cdrom-smoke",
-                "-drive", "file=/dev/fdset/98,if=ide,index=2,media=cdrom,readonly=on",
+                "-drive", "file=/dev/fdset/97,if=ide,index=2,media=cdrom,readonly=on",
                 // Keep the guest CPU paused; this test is about opening both
                 // block backends and bringing up the VNC endpoint, not booting media.
                 "-S",
@@ -891,7 +899,7 @@ class GharbVmPlugin : Plugin() {
                 arguments,
                 environment,
                 root.absolutePath,
-                intArrayOf(probeFd),
+                intArrayOf(probeDiskFd, probeIsoFd),
                 logFd
             )
             if (pid <= 0) {
@@ -916,7 +924,10 @@ class GharbVmPlugin : Plugin() {
                 try { GharbNativeProcess.stop(pid) } catch (_: Exception) {}
             }
             try {
-                if (probeFd >= 0) android.os.ParcelFileDescriptor.adoptFd(probeFd).close()
+                if (probeDiskFd >= 0) android.os.ParcelFileDescriptor.adoptFd(probeDiskFd).close()
+            } catch (_: Exception) {}
+            try {
+                if (probeIsoFd >= 0) android.os.ParcelFileDescriptor.adoptFd(probeIsoFd).close()
             } catch (_: Exception) {}
             try {
                 if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close()
@@ -1083,8 +1094,8 @@ class GharbVmPlugin : Plugin() {
                     "-k", "en-us",
                     // Use QEMU's pre-opened fdset backend instead of reopening SAF paths via
                     // /proc/self/fd. Android's document-provider permissions may reject that reopen.
-                    "-add-fd", "fd=$diskFd,set=1",
-                    "-drive", "file=/dev/fdset/1,if=ide,format=raw,cache=writeback",
+                    "-add-fd", "fd=$diskFd,set=1,opaque=rdwr:GHARB-Windows-disk",
+                    "-drive", "file=/dev/fdset/1,if=ide,index=0,format=raw,cache=writeback",
                     "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
                     "-display", "none",
                     "-rtc", "base=localtime",
@@ -1101,9 +1112,9 @@ class GharbVmPlugin : Plugin() {
                 if (installMode) {
                     // QEMU takes a duplicate of the inherited, already-authorized SAF descriptor.
                     args.add("-add-fd")
-                    args.add("fd=$isoFd,set=2")
+                    args.add("fd=$isoFd,set=1,opaque=rdonly:Windows-installation-ISO")
                     args.add("-drive")
-                    args.add("file=/dev/fdset/2,if=ide,index=2,media=cdrom,readonly=on")
+                    args.add("file=/dev/fdset/1,if=ide,index=2,media=cdrom,readonly=on")
                 }
 
                 val logDirectory = File(context.filesDir, "gharb/logs")
