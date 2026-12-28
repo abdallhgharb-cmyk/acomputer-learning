@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: pcmaster-ui-checks-${{ github.ref }}
@@ -43,6 +44,21 @@ jobs:
       - name: Web production build
         run: npm run build
 
+      - name: Download previously validated GHARB QEMU runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: gharb-qemu-runtime
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52355163405
+          path: android/app/src/main/assets
+
+      - name: Verify bundled QEMU runtime
+        run: |
+          set -euo pipefail
+          test -s android/app/src/main/assets/gharb-qemu-runtime.zip
+          unzip -t android/app/src/main/assets/gharb-qemu-runtime.zip
+
       - name: Sync Capacitor Android
         run: npx cap sync android
 
@@ -51,6 +67,20 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+
+      - name: Verify APK package and signature
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          keytool -printcert -jarfile "$APK" | tee build-apk-signature.txt
+
+      - name: Upload GHARB touchscreen debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gharb-touchscreen-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
 
       - name: Report artifact scope
         run: |
