@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 
 /**
+ * Kotlin notification channel uses the Java setter to avoid property reassignment.
  * Keeps the GHARB virtual machine process alive while Windows setup is in progress.
  * The service displays an ongoing notification while a guest is running.
  */
