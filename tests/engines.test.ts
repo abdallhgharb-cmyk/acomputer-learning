@@ -441,7 +441,7 @@ describe('PartBFeatures', () => {
     st.browserNavigate(chromeTabId!, 'عبدالله غارب الشمري', 'chrome');
     const updated = useSimulatorStore.getState();
     const chromeTab = (updated.desktop.chromeTabs || []).find((t) => t.id === chromeTabId);
-    expect(chromeTab?.url).toContain('google.com/search?q=');
+    expect(chromeTab?.url).toContain('google.com/search?igu=1&q=');
     expect(decodeURIComponent(chromeTab?.url || '')).toContain('عبدالله غارب الشمري');
   });
 

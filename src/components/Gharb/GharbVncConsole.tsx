@@ -23,6 +23,21 @@ const keySym = (key: string): number | null => {
   return null;
 };
 
+const SOFT_KEY_ROWS = [
+  ['Escape', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'Backspace'],
+  ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+  ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'Enter'],
+  ['Shift', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/'],
+  ['Control', 'Alt', 'Meta', ' ', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'],
+];
+
+const SOFT_KEY_LABELS: Record<string, string> = {
+  Escape: 'Esc', Backspace: '⌫', Enter: '↵', Shift: '⇧',
+  Control: 'Ctrl', Alt: 'Alt', Meta: 'Win', ' ': 'مسافة',
+  ArrowLeft: '←', ArrowDown: '↓', ArrowUp: '↑', ArrowRight: '→',
+};
+
 export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisconnect }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const keyboardInputRef = useRef<HTMLInputElement>(null);
@@ -32,6 +47,11 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
   const [status, setStatus] = useState('بانتظار تشغيل الآلة الافتراضية');
   const [connected, setConnected] = useState(false);
   const [screenSize, setScreenSize] = useState('');
+  const [keyboardVisible, setKeyboardVisible] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait)').matches,
+  );
+  const [fullScreen, setFullScreen] = useState(false);
+  const heldSoftKeysRef = useRef(new Set<string>());
 
   useEffect(() => {
     if (!running) {
@@ -330,26 +350,73 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
     socket.send(message);
   }, []);
 
+  const pressSoftKey = useCallback((key: string) => {
+    if (heldSoftKeysRef.current.has(key)) return;
+    heldSoftKeysRef.current.add(key);
+    sendKey(key, true);
+  }, [sendKey]);
+
+  const releaseSoftKey = useCallback((key: string) => {
+    if (!heldSoftKeysRef.current.delete(key)) return;
+    sendKey(key, false);
+  }, [sendKey]);
+
+  useEffect(() => () => {
+    heldSoftKeysRef.current.forEach(key => sendKey(key, false));
+    heldSoftKeysRef.current.clear();
+  }, [sendKey]);
+
   return (
-    <section className="rounded-2xl border border-slate-200 bg-slate-950 p-3 sm:p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2 text-white">
-        <div>
+    <section
+      className={fullScreen
+        ? 'fixed inset-0 z-[10000] rounded-none border-0 bg-slate-950 p-2 sm:p-3 flex flex-col min-h-0 overflow-hidden'
+        : 'rounded-2xl border border-slate-200 bg-slate-950 p-3 sm:p-4 flex flex-col gap-3 min-h-[420px]'}
+      style={fullScreen ? { height: '100dvh', paddingBottom: 'max(8px, env(safe-area-inset-bottom))' } : undefined}
+    >
+      <div className="flex items-center justify-between gap-2 text-white shrink-0">
+        <div className="min-w-0">
           <div className="font-bold">شاشة Windows الافتراضية</div>
-          <div className="text-xs text-slate-400 mt-1">{status}{screenSize ? ` · ${screenSize}` : ''}</div>
+          <div className="text-xs text-slate-400 mt-1 truncate">
+            {status}{screenSize ? ` · ${screenSize}` : ''}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => keyboardInputRef.current?.focus()} className="rounded-lg bg-slate-700 px-3 py-2 text-xs text-white">لوحة المفاتيح</button>
-          <span className={connected ? 'rounded-full bg-emerald-500/20 px-3 py-1 text-xs text-emerald-300' : 'rounded-full bg-amber-500/20 px-3 py-1 text-xs text-amber-200'}>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setKeyboardVisible(value => !value)}
+            className="rounded-lg bg-sky-700 hover:bg-sky-600 px-2.5 py-2 text-xs text-white"
+          >
+            {keyboardVisible ? 'إخفاء المفاتيح' : 'لوحة المفاتيح'}
+          </button>
+          <button
+            type="button"
+            onClick={() => keyboardInputRef.current?.focus()}
+            className="rounded-lg bg-slate-700 hover:bg-slate-600 px-2.5 py-2 text-xs text-white"
+          >
+            لوحة الهاتف
+          </button>
+          <button
+            type="button"
+            onClick={() => setFullScreen(value => !value)}
+            className="rounded-lg bg-slate-700 hover:bg-slate-600 px-2.5 py-2 text-xs text-white"
+          >
+            {fullScreen ? 'تصغير' : 'ملء الشاشة'}
+          </button>
+          <span className={connected ? 'rounded-full bg-emerald-500/20 px-2.5 py-1 text-xs text-emerald-300' : 'rounded-full bg-amber-500/20 px-2.5 py-1 text-xs text-amber-200'}>
             {connected ? 'متصل' : 'غير متصل'}
           </span>
         </div>
       </div>
-      <div className="w-full overflow-auto rounded-lg bg-black touch-none">
+
+      <div className={keyboardVisible
+        ? 'flex-1 min-h-[150px] basis-1/2 flex items-center justify-center overflow-hidden rounded-lg bg-black touch-none'
+        : 'flex-1 min-h-[240px] flex items-center justify-center overflow-auto rounded-lg bg-black touch-none'}
+      >
         <canvas
           ref={canvasRef}
           tabIndex={0}
           aria-label="شاشة الكمبيوتر الافتراضي GHARB"
-          className="block max-w-full h-auto mx-auto outline-none touch-none"
+          className="block max-w-full max-h-full w-auto h-auto mx-auto outline-none touch-none"
           onPointerDown={event => {
             event.currentTarget.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -358,6 +425,10 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           }}
           onPointerMove={sendPointer}
           onPointerUp={event => {
+            pointerMaskRef.current = 0;
+            sendPointer(event);
+          }}
+          onPointerCancel={event => {
             pointerMaskRef.current = 0;
             sendPointer(event);
           }}
@@ -376,6 +447,41 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           }}
         />
       </div>
+
+      {keyboardVisible && (
+        <div className="shrink-0 basis-[42%] min-h-[190px] max-h-[48dvh] overflow-y-auto rounded-xl border border-slate-700 bg-[#111827] p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-xs font-bold text-slate-200">لوحة مفاتيح Windows باللمس</span>
+            <span className="text-[10px] text-slate-400">تعمل مباشرة مع Windows</span>
+          </div>
+          {SOFT_KEY_ROWS.map((row, rowIndex) => (
+            <div key={rowIndex} className="flex items-stretch justify-center gap-1">
+              {row.map(key => (
+                <button
+                  key={key}
+                  type="button"
+                  onPointerDown={event => {
+                    event.preventDefault();
+                    try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+                    pressSoftKey(key);
+                  }}
+                  onPointerUp={event => {
+                    try { event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
+                    releaseSoftKey(key);
+                  }}
+                  onPointerCancel={() => releaseSoftKey(key)}
+                  onLostPointerCapture={() => releaseSoftKey(key)}
+                  className={`h-9 sm:h-10 min-w-0 flex-1 rounded-md border border-slate-600 bg-slate-700 hover:bg-sky-700 active:bg-sky-600 text-white text-[11px] sm:text-xs font-semibold touch-none select-none ${key === ' ' ? 'flex-[4]' : ['Control','Alt','Meta','Shift','Backspace','Enter'].includes(key) ? 'flex-[1.45]' : ''}`}
+                  aria-label={SOFT_KEY_LABELS[key] || key}
+                >
+                  {SOFT_KEY_LABELS[key] || key.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
       <input
         ref={keyboardInputRef}
         aria-label="إدخال لوحة مفاتيح Windows الافتراضية"
@@ -404,7 +510,9 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           event.currentTarget.value = '';
         }}
       />
-      <p className="text-xs text-slate-400">المس الشاشة للتحكم بالفأرة. زر لوحة المفاتيح يفتح لوحة الهاتف، وتُرسل المفاتيح عند اتصال شاشة VNC. يعيد GHARB محاولة الاتصال تلقائيًا عند انقطاعه.</p>
+      <p className="text-[10px] sm:text-xs text-slate-400 shrink-0">
+        المس شاشة Windows للنقر والسحب. لوحة المفاتيح المدمجة ترسل المفاتيح مباشرة إلى Windows؛ ويمكن استخدام لوحة الهاتف للكتابة بالعربية.
+      </p>
     </section>
   );
 };
