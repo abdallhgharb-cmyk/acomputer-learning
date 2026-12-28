@@ -1,0 +1,95 @@
+name: GHARB QEMU Android ARM64 engine build
+
+on:
+  push:
+    branches: [feature/gharb-foundation]
+    paths:
+      - '.github/workflows/gharb-qemu-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gharb-qemu-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-qemu:
+    name: Build QEMU x86-64 system emulator for Android ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout GHARB
+        uses: actions/checkout@v4
+
+      - name: Checkout Termux Android build recipes
+        uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          ref: master
+          path: native/termux-packages
+          fetch-depth: 1
+
+      - name: Verify pinned QEMU Android recipe
+        working-directory: native/termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          RECIPE="packages/qemu-system-x86-64-headless/build.sh"
+          test -f "$RECIPE"
+          grep -q 'TERMUX_PKG_VERSION="1:11.1.4"' "$RECIPE"
+          grep -q 'TERMUX_PKG_SHA256=2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458' "$RECIPE"
+          grep -q 'x86_64-softmmu' "$RECIPE"
+          echo "QEMU_TERMUX_RECIPE_VERSION=11.1.4" >> "$GITHUB_ENV"
+          echo "QEMU_SOURCE_SHA256=2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458" >> "$GITHUB_ENV"
+
+      - name: Build native Android ARM64 QEMU package
+        working-directory: native/termux-packages
+        env:
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/run-docker.sh ./build-package.sh -I -a aarch64 qemu-system-x86-64-headless
+
+      - name: Verify ARM64 package and x86-64 system target
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB="$(find native/termux-packages/output -type f -name 'qemu-system-x86-64-headless_*_aarch64.deb' -print -quit)"
+          test -n "$DEB"
+          mkdir -p build/qemu-package
+          dpkg-deb -x "$DEB" build/qemu-package
+          BIN="$(find build/qemu-package -type f -name qemu-system-x86_64 -print -quit)"
+          test -n "$BIN"
+          file "$BIN" | tee build/qemu-binary-file.txt
+          readelf -h "$BIN" | tee build/qemu-binary-elf.txt
+          readelf -h "$BIN" | grep -q 'AArch64'
+          dpkg-deb -f "$DEB" Package Version Architecture Depends | tee build/qemu-package-control.txt
+          dpkg-deb -f "$DEB" Architecture | grep -qx 'aarch64'
+          cp "$DEB" build/
+          cat > build/GHARB-QEMU-BUILD.txt <<EOF
+          GHARB Android ARM64 QEMU engine candidate
+          QEMU package version: ${QEMU_TERMUX_RECIPE_VERSION}
+          QEMU source SHA-256: ${QEMU_SOURCE_SHA256}
+          Host ABI: aarch64 Android (Bionic / Termux build recipe)
+          System guest targets: recipe includes x86_64-softmmu and i386-softmmu
+          Acceleration policy for GHARB: force TCG; do not assume KVM can translate x86-64 on ARM64
+          Status: native package built and ELF architecture checked; NOT yet packaged into GHARB APK or runtime-tested on Redmi 14C
+          License: GPL-2.0; preserve corresponding source and notices when distributing
+          EOF
+          sha256sum build/*.deb | tee build/SHA256SUMS.txt
+
+      - name: Upload QEMU ARM64 build candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: gharb-qemu-android-arm64-candidate
+          path: |
+            build/*.deb
+            build/GHARB-QEMU-BUILD.txt
+            build/SHA256SUMS.txt
+            build/qemu-binary-file.txt
+            build/qemu-binary-elf.txt
+            build/qemu-package-control.txt
+          if-no-files-found: error
+          retention-days: 30
