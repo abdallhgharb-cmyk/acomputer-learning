@@ -14,6 +14,8 @@ import {
 import {
   chooseGharbExternalDrive,
   createGharbExternalDiskImage,
+  getGharbExternalDiskStatus,
+  deleteGharbExternalDiskImage,
   chooseGharbWindowsIso,
   getGharbWindowsIsoStatus,
   forgetGharbWindowsIso,
@@ -48,7 +50,7 @@ export const GharbVmPanel: React.FC = () => {
   const [disks, setDisks] = useState<GharbDiskImage[]>([]);
   const [externalDrive, setExternalDrive] = useState<GharbExternalDriveStatus | null>(null);
   const [windowsIso, setWindowsIso] = useState<GharbIsoStatus | null>(null);
-  const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number } | null>(null);
+  const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string } | null>(null);
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -65,16 +67,18 @@ export const GharbVmPanel: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [hostInfo, diskState, externalState, isoState] = await Promise.all([
+      const [hostInfo, diskState, externalState, isoState, externalDiskState] = await Promise.all([
         getGharbHostInfo(),
         listGharbDiskImages(),
         getGharbExternalDriveStatus(),
         getGharbWindowsIsoStatus(),
+        getGharbExternalDiskStatus(),
       ]);
       setHost(hostInfo);
       setDisks(diskState.disks);
       setExternalDrive(externalState);
       setWindowsIso(isoState);
+      setExternalDisk(externalDiskState.selected ? { name: externalDiskState.name, sizeBytes: externalDiskState.sizeBytes, uri: externalDiskState.uri } : null);
       setAvailableBytes(diskState.availableBytes);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر قراءة حالة GHARB.');
@@ -130,10 +134,28 @@ export const GharbVmPanel: React.FC = () => {
     setError(null);
     try {
       const result = await createGharbExternalDiskImage(sizeGiB);
-      setExternalDisk({ name: result.disk.name, sizeBytes: result.disk.sizeBytes });
+      setExternalDisk({ name: result.disk.name, sizeBytes: result.disk.sizeBytes, uri: result.disk.uri });
       setNotice(`تم إنشاء ملف القرص ${result.disk.name} على وحدة التخزين الخارجية.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر إنشاء ملف القرص على USB.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+
+  const handleDeleteExternalDisk = async () => {
+    if (!externalDisk) return;
+    if (!window.confirm(`حذف ملف القرص الخارجي ${externalDisk.name} نهائياً؟`)) return;
+    setBusy('delete-external-disk');
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteGharbExternalDiskImage();
+      setExternalDisk(null);
+      setNotice('تم حذف ملف القرص الخارجي.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر حذف القرص الخارجي.');
     } finally {
       setBusy(null);
     }
@@ -326,7 +348,7 @@ export const GharbVmPanel: React.FC = () => {
             </button>
           ))}
         </div>
-        {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">آخر قرص تم إنشاؤه: <b dir="ltr">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)}</div>}
+        {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 flex items-center gap-2"><div className="flex-1 min-w-0">القرص الخارجي: <b dir="ltr" className="break-all">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)}</div><button type="button" onClick={() => void handleDeleteExternalDisk()} disabled={busy !== null} className="p-2 text-red-700 disabled:opacity-40" aria-label="حذف القرص الخارجي"><Trash2 className="w-4 h-4" /></button></div>}
         <p className="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 leading-5">استخدم وحدة exFAT أو نظام ملفات يدعم الملفات الأكبر من 4GB. تأكد من وجود مساحة فارغة كافية. إنشاء الملف لا يعني أنه قابل للإقلاع بعد؛ محرك المحاكاة لم يُدمج بعد.</p>
       </section>
 
