@@ -15,8 +15,9 @@ GHARB will use the upstream, open-source QEMU TCG implementation as its CPU tran
 Integration requirements:
 - Pin a reviewed QEMU source release/commit and preserve its license notices and corresponding source offer.
 - Build the required ARM64 Android native libraries with a reproducible NDK toolchain and documented patches.
-- Expose a narrow JNI interface for VM lifecycle, RAM/CPU configuration, ISO attachment, block storage, display and input.
-- Use a UEFI firmware image and a documented virtual machine machine type.
+- Expose a narrow JNI interface for VM lifecycle, RAM/CPU configuration, ISO attachment, block storage, display and input. The first JNI runner now passes Android SAF file descriptors to QEMU.
+- Initial boot profile: legacy PC machine with SeaBIOS for Windows 10 BIOS/MBR ISO compatibility.
+- Add OVMF/UEFI and GPT support as a separately validated milestone.
 - Keep engine readiness false until the native library, firmware and minimum devices are present and smoke-tested.
 - Do not download or execute arbitrary native binaries at runtime.
 
@@ -67,21 +68,22 @@ References:
 
 ## Current status
 
-Completed:
-- Native Android host information and storage plugin.
-- Persisted host-limited guest RAM/CPU settings and an installation readiness screen.
-- PR CI pipeline now includes a Termux-based Android ARM64 QEMU package build and ELF architecture verification.
-- Private RAW disk image create/list/delete.
-- TypeScript bridge and GHARB app panel.
-- KVM visibility diagnostic.
-- CI build and APK artifact for this foundation.
+Implemented in source:
+- Native Android host and storage plugin, plus persisted 32/64 GiB USB RAW disk containers.
+- ISO selection, persistent permission and ISO9660 signature validation.
+- USB random-access check and host-limited RAM/CPU settings.
+- Pinned Termux NDK QEMU 11.1.4 build job for Android ARM64 with x86_64-softmmu.
+- CI assembly of a runtime bundle containing the QEMU binary, firmware, shared libraries and corresponding source; the bundle is injected into the APK build.
+- JNI native process start/poll/stop helper. QEMU receives inherited Android SAF file descriptors for the ISO and external RAW disk.
+- QEMU extraction and smoke-test code for version, x86 PC, TCG startup and local VNC WebSocket.
+- VM lifecycle API, foreground notification service, VNC framebuffer console, touch/pointer and keyboard input.
+- UI actions for starting Windows setup from ISO and booting an installed guest from the USB disk.
 
-Not completed:
-- QEMU ARM64 package build result must pass CI before it is considered available.
-- Packaging QEMU and its runtime dependencies in the APK, plus a safe native process/JNI lifecycle.
-- ISO and external disk block I/O bridge.
-- UEFI, chipset, interrupt and display/input device integration.
-- Windows ISO boot/install.
-- Real Windows runtime test on Redmi 14C.
+Still awaiting verified results:
+- The integrated QEMU build/runtime/APK workflow must complete successfully on the latest commit. An earlier QEMU compilation succeeded, but runtime-library collection failed due a Docker volume permission issue; the archive transfer method has since been changed and needs a clean run.
+- JNI/CMake compilation and the full APK with QEMU assets must pass CI.
+- Runtime launch, TCG and VNC must be exercised on a physical Redmi 14C. The automated smoke-test code has not run on that phone.
+- The Windows 10 ISO must boot; setup must recognise the USB-backed disk; the install must complete; the VM must reboot and boot from the installed disk without the ISO.
+- Performance, thermal behaviour, input and data persistence must be measured on the actual phone.
 
-A successful APK build proves Android packaging and compilation; it does not prove that Windows can boot.
+A green CI run proves build/package checks only. It does not prove a Windows 10 installation has completed. The PR stays unmerged until reviewed.
