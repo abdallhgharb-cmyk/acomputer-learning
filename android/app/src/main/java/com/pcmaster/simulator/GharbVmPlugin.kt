@@ -615,7 +615,13 @@ class GharbVmPlugin : Plugin() {
     private fun runQemuCommand(root: File, vararg arguments: String): String {
         val executable = File(root, "bin/qemu-system-x86_64")
         val log = File(root, "qemu-check-${arguments.joinToString("-").replace(Regex("[^a-zA-Z0-9_-]"), "_")}.log")
-        val builder = ProcessBuilder(listOf(executable.absolutePath) + arguments)
+        val linker = File("/system/bin/linker64")
+        if (!linker.canExecute()) {
+            throw IllegalStateException("Android 64-bit system linker is unavailable.")
+        }
+        // Android 10+ may block direct execve() of binaries extracted into app data.
+        // Invoke the system linker with the app-private QEMU ELF as its first argument.
+        val builder = ProcessBuilder(listOf(linker.absolutePath, executable.absolutePath) + arguments)
             .directory(root)
             .redirectErrorStream(true)
             .redirectOutput(log)
@@ -649,7 +655,12 @@ class GharbVmPlugin : Plugin() {
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmware = File(root, "share/qemu/bios-256k.bin")
         val log = File(root, "qemu-tcg-smoke.log")
+        val linker = File("/system/bin/linker64")
+        if (!linker.canExecute()) {
+            throw IllegalStateException("Android 64-bit system linker is unavailable.")
+        }
         val builder = ProcessBuilder(
+            linker.absolutePath,
             executable.absolutePath,
             "-machine", "pc,accel=tcg",
             "-cpu", "qemu64",
@@ -844,9 +855,14 @@ class GharbVmPlugin : Plugin() {
                     "ANDROID_DATA=/data",
                     "PATH=/system/bin"
                 )
+                val linker = File("/system/bin/linker64")
+                if (!linker.canExecute()) {
+                    throw IllegalStateException("Android 64-bit system linker is unavailable.")
+                }
+                // Run QEMU through linker64 to satisfy Android's app-data execution policy.
                 val pid = GharbNativeProcess.start(
-                    executable.absolutePath,
-                    args.toTypedArray(),
+                    linker.absolutePath,
+                    arrayOf(executable.absolutePath) + args.toTypedArray(),
                     environment,
                     runtime.absolutePath,
                     inheritedFds,
