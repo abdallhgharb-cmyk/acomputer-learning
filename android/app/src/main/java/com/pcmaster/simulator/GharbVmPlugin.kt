@@ -278,13 +278,14 @@ class GharbVmPlugin : Plugin() {
     }
 
 
-    private fun externalDiskJson(uri: Uri, displayName: String, sizeBytes: Long): JSObject =
+    private fun externalDiskJson(uri: Uri, displayName: String, sizeBytes: Long, randomAccess: Boolean): JSObject =
         JSObject().apply {
             put("uri", uri.toString())
             put("name", displayName)
             put("sizeBytes", sizeBytes)
             put("format", "raw")
             put("location", "external")
+            put("randomAccess", randomAccess)
         }
 
     private fun queryDocumentName(uri: Uri): String {
@@ -333,6 +334,13 @@ class GharbVmPlugin : Plugin() {
             descriptor.use { pfd ->
                 val bytes = sizeGiB.toLong() * 1024L * 1024L * 1024L
                 android.system.Os.ftruncate(pfd.fileDescriptor, bytes)
+                val actualLength = android.system.Os.lseek(
+                    pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
+                )
+                if (actualLength != bytes) {
+                    throw IllegalStateException("The USB provider did not create the requested disk length.")
+                }
+                android.system.Os.lseek(pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
                 android.system.Os.fsync(pfd.fileDescriptor)
             }
             val resultUri = diskUri
@@ -343,7 +351,7 @@ class GharbVmPlugin : Plugin() {
                 .putLong("external_disk_size", sizeGiB.toLong() * 1024L * 1024L * 1024L)
                 .apply()
             call.resolve(JSObject().apply {
-                put("disk", externalDiskJson(resultUri, resultName, sizeGiB.toLong() * 1024L * 1024L * 1024L))
+                put("disk", externalDiskJson(resultUri, resultName, sizeGiB.toLong() * 1024L * 1024L * 1024L, true))
                 put("created", true)
             })
         } catch (error: Exception) {
@@ -365,11 +373,20 @@ class GharbVmPlugin : Plugin() {
                 uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null
             )?.use { it.moveToFirst() } == true
         } catch (_: Exception) { false }
+        val randomAccess = try {
+            if (!exists || uri == null) false else {
+                context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
+                    android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_CUR)
+                    true
+                } ?: false
+            }
+        } catch (_: Exception) { false }
         call.resolve(JSObject().apply {
             put("selected", exists)
             put("name", name)
             put("sizeBytes", size)
             put("uri", if (exists) uri.toString() else "")
+            put("randomAccess", randomAccess)
         })
     }
 
@@ -391,6 +408,33 @@ class GharbVmPlugin : Plugin() {
             call.resolve(JSObject().apply { put("deleted", true) })
         } catch (error: Exception) {
             call.reject("Could not delete the external disk: ${error.message}")
+        }
+    }
+
+    private fun validateWindowsIso(uri: Uri): Long {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: throw IllegalStateException("Android could not open the selected ISO.")
+        descriptor.use { pfd ->
+            val header = ByteArray(7)
+            android.system.Os.lseek(pfd.fileDescriptor, 32768L, android.system.OsConstants.SEEK_SET)
+            var offset = 0
+            while (offset < header.size) {
+                val count = android.system.Os.read(pfd.fileDescriptor, header, offset, header.size - offset)
+                if (count <= 0) break
+                offset += count
+            }
+            if (offset != header.size ||
+                header[0].toInt() != 1 ||
+                String(header, 1, 5, Charsets.US_ASCII) != "CD001" ||
+                header[6].toInt() != 1
+            ) {
+                throw IllegalArgumentException("The selected file does not contain a valid ISO9660 primary volume descriptor.")
+            }
+            val descriptorSize = pfd.statSize
+            if (descriptorSize > 0 && descriptorSize < 32775L) {
+                throw IllegalArgumentException("The ISO file is incomplete or too small.")
+            }
+            return descriptorSize
         }
     }
 
@@ -419,6 +463,12 @@ class GharbVmPlugin : Plugin() {
             call?.reject("Choose a Windows ISO file ending in .iso.")
             return
         }
+        val size = try {
+            validateWindowsIso(uri)
+        } catch (error: Exception) {
+            call?.reject("The selected file failed ISO validation: ${error.message}")
+            return
+        }
         val flags = (result.data?.flags ?: 0) and Intent.FLAG_GRANT_READ_URI_PERMISSION
         try {
             context.contentResolver.takePersistableUriPermission(uri, flags)
@@ -426,19 +476,18 @@ class GharbVmPlugin : Plugin() {
             call?.reject("Android could not keep access to this ISO: ${error.message}")
             return
         }
-        val size = context.contentResolver.query(
-            uri, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null
-        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else -1L } ?: -1L
         externalDrivePreferences().edit()
             .putString("windows_iso_uri", uri.toString())
             .putString("windows_iso_name", name)
             .putLong("windows_iso_size", size)
+            .putBoolean("windows_iso_validated", true)
             .apply()
         call?.resolve(JSObject().apply {
             put("selected", true)
             put("name", name)
             put("sizeBytes", size)
             put("readable", true)
+            put("validated", true)
         })
     }
 
@@ -455,6 +504,7 @@ class GharbVmPlugin : Plugin() {
             put("name", prefs.getString("windows_iso_name", "") ?: "")
             put("sizeBytes", prefs.getLong("windows_iso_size", -1L))
             put("readable", permission?.isReadPermission == true)
+            put("validated", prefs.getBoolean("windows_iso_validated", false))
         })
     }
 
@@ -470,7 +520,7 @@ class GharbVmPlugin : Plugin() {
                 }
             }
         } catch (_: Exception) {}
-        prefs.edit().remove("windows_iso_uri").remove("windows_iso_name").remove("windows_iso_size").apply()
+        prefs.edit().remove("windows_iso_uri").remove("windows_iso_name").remove("windows_iso_size").remove("windows_iso_validated").apply()
         call.resolve(JSObject().apply { put("forgotten", true) })
     }
 
