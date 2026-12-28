@@ -903,9 +903,9 @@ class GharbVmPlugin : Plugin() {
             } catch (error: Exception) {
                 call.reject("تعذّر تشغيل الكمبيوتر الافتراضي: ${error.message}")
             } finally {
-                try { if (diskFd >= 0) android.system.Os.close(diskFd) } catch (_: Exception) {}
-                try { if (isoFd >= 0) android.system.Os.close(isoFd) } catch (_: Exception) {}
-                try { if (logFd >= 0) android.system.Os.close(logFd) } catch (_: Exception) {}
+                try { if (diskFd >= 0) android.os.ParcelFileDescriptor.adoptFd(diskFd).close() } catch (_: Exception) {}
+                try { if (isoFd >= 0) android.os.ParcelFileDescriptor.adoptFd(isoFd).close() } catch (_: Exception) {}
+                try { if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close() } catch (_: Exception) {}
             }
         }.start()
     }
