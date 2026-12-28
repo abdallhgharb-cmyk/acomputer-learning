@@ -11,41 +11,35 @@ This document tracks the first integration slice of GHARB into PC MASTER / Learn
 
 ## Implemented in this branch
 
-1. Native Android plugin registration for `GharbVm`.
-2. Host capability report: Android API, device identity, supported ABIs, and app-private free/total storage.
-3. Private RAW disk-image container management under the app's internal files directory:
-   - Create 32 GiB or 64 GiB empty `.img` containers.
-   - List existing GHARB containers.
-   - Delete a selected container after confirmation.
-   - Check free space and keep a 2 GiB reserve before creation.
-4. TypeScript bridge and an app screen for device status and disk management.
-5. Explicit UI status: `engineReady=false`. No fake Windows boot control is exposed.
-6. Android Storage Access Framework flow to select a USB/SSD folder, persist its read/write permission, display its status, and release the permission when the user disconnects it.
-7. TypeScript bridge and GHARB UI for external-drive selection.
-8. Create a 32/64 GiB RAW disk file under the selected USB/SSD folder using Android SAF and a file descriptor.
-9. Persist external disk metadata, restore its status after app restart, and provide confirmed deletion.
-10. Select a Windows ISO from local or external storage and persist read permission for later engine integration.
-11. Persist RAM and virtual CPU core choices with limits computed from currently available host memory and CPU count.
-12. Add a Windows 10 installation readiness wizard. It validates the selected ISO, 32 GiB external disk and native engine status; installation remains disabled until the engine reports ready.
-13. Add a CI job based on the Termux Android NDK build recipe for `qemu-system-x86-64-headless`, targeting `x86_64-softmmu` on Android ARM64; the job checks the package architecture and preserves a build artifact.
+1. Native Android plugin registration for `GharbVm`, host capability report, ABI and free-space diagnostics.
+2. External USB/SSD folder selection through Android Storage Access Framework, with persisted permissions.
+3. Creation of 32/64 GiB RAW disk files on the selected USB/SSD, persisted status and confirmed deletion.
+4. Windows ISO selection, persisted read permission and ISO9660 primary-volume-descriptor validation. The ISO is revalidated on app refresh and immediately before VM start.
+5. External-disk status includes a seekability test; the install wizard requires at least 32 GiB and random-access support.
+6. Host-limited RAM and virtual CPU settings, saved explicitly by the user.
+7. QEMU 11.1.4 Android ARM64 / x86_64-softmmu build integrated into the PR validation pipeline using a pinned Termux recipe and Android NDK.
+8. CI assembly of a GHARB runtime candidate containing the QEMU executable, firmware, runtime libraries and corresponding source. Runtime symlinks are flattened before placing the bundle in APK assets so Android extraction can recreate regular files safely.
+9. Native JNI process helper with start/poll/stop operations and inheritance of SAF file descriptors into the QEMU process. This is how ISO and USB disk handles are passed to the guest without copying a 32 GiB disk into phone storage.
+10. Android QEMU runtime extraction into app-private storage, executable permission setup, and smoke checks for QEMU version, x86 PC machine, TCG startup and local VNC WebSocket port.
+11. VM start/stop/status methods, a foreground service notification while a guest is running, and a React VNC WebSocket framebuffer/input console.
+12. Windows installation and post-install disk-boot actions are wired to the native VM API, but remain gated until the QEMU runtime bundle passes CI and the runtime is tested on a real device.
 
 ## QEMU build plan and licensing
 
-The first Android engine baseline is pinned to the Termux recipe for QEMU 11.1.4 because that recipe documents the Android ARM64 toolchain, source checksum and the `x86_64-softmmu` target. The build workflow pins the Termux recipes repository to commit `571972c5f7743fdc334c63e10037c6e60d5b04c3` for reproducibility. Upstream QEMU 11.2.0 is newer, but the Android recipe is not yet updated to that release at the time this build plan was written. The first objective is a reproducible Android ARM64 engine candidate; the version can be advanced after the Android build recipe and patches are validated. QEMU is GPL-2.0 in the selected Termux package: any APK distribution containing it must preserve notices and comply with corresponding-source requirements.
+The Android build baseline is QEMU 11.1.4, using the Termux NDK recipe pinned to commit `571972c5f7743fdc334c63e10037c6e60d5b04c3`. It targets `x86_64-softmmu` for an AArch64 Android host and uses TCG software translation. QEMU is GPL-2.0 in the selected Termux package: an APK distributing it must preserve copyright/license notices and provide corresponding source, including the Termux package recipe and any patches. The CI job uploads a separate corresponding-source artifact.
 
-The QEMU build CI verifies an ARM64 executable package. It does not yet make that package runnable inside the APK. The subsequent integration work must bundle the executable and every required runtime library/data file in a way compatible with Android's native-library loading and execution restrictions, then expose safe lifecycle controls to the app.
+The first VM profile currently uses a legacy PC machine with SeaBIOS (`bios-256k.bin`), IDE RAW storage, an emulated CD-ROM, USB keyboard/tablet, an E1000 user-mode network adapter and a local VNC/WebSocket display. UEFI/OVMF is not yet integrated; the initial target is a legacy-BIOS Windows 10 ISO and MBR-style guest installation. UEFI/GPT support is a later milestone.
 
-## Important limitation
+## Current verification boundary
 
-A RAW disk image is only a storage container. It is not a bootable Windows installation by itself. This branch does **not** contain a guest CPU emulator, UEFI firmware, virtual chipset, interrupt controller, display adapter, block-device driver, network adapter, or Windows ISO installer flow. Windows cannot boot yet.
-
-The external-drive selection is only a permission and mount-point foundation: it now supports creating a RAW container file on the selected USB/SSD and selecting a Windows ISO, but it still does not expose a block device to a guest or connect an emulation engine. These are file-management foundations, not a bootable virtual machine. A selected ISO URI and USB disk URI are not yet passed to an emulator process. The existing RAW containers remain private to the app. The next engineering milestone is to integrate an actual ARM64-hosted x86/x86-64 TCG engine, then add UEFI and the minimum virtual devices. For the Redmi 14C, x86-64 Windows would require software instruction translation unless a suitable hardware virtualization path is proven on the device. Performance must be measured on the actual phone.
+The CI workflow must build QEMU, assemble the runtime bundle, insert it into the Android APK, and compile the JNI layer before a build can be called ready for installation. Even after this succeeds, CI cannot prove Android runtime execution on the Redmi 14C. The device test must verify QEMU process launch, VNC connection, ISO boot, USB disk visibility, Windows setup, guest reboot and successful boot from the installed disk. Until all those tests pass, GHARB remains an engineering prototype, not a completed Windows installation environment.
 
 ## Storage and data safety
 
 - Existing RAW disk images are stored in the app-private directory. They are not directly exposed as USB files in this milestone.
-- USB/SSD folder selection stores a persistent Android SAF permission. The user can now create a 32/64 GiB RAW container file on that volume; success depends on the selected Android document provider and filesystem. exFAT is recommended; FAT32 cannot hold a single file larger than 4 GiB.
-- Windows ISO selection stores a persistent read permission and URI; the ISO is not copied, parsed, mounted, or booted yet.
+- USB/SSD folder selection stores a persistent Android SAF permission. GHARB creates a 32/64 GiB RAW container file on that volume; success depends on the document provider and filesystem. exFAT is recommended; FAT32 cannot hold a single file larger than 4 GiB.
+- The guest process receives inherited file descriptors for the USB disk and Windows ISO. This avoids copying the large disk image into internal phone storage. The USB provider must support random access and keep the volume connected while the guest is running.
+- Windows ISO selection stores a persistent read permission and validates its ISO9660 primary volume descriptor. A successful structural check does not prove the ISO is a genuine Microsoft image or that it will boot.
 - The SAF permission can be revoked from the GHARB screen or by Android/user storage management.
 - Uninstalling the app normally removes its private app data. A later export/import feature is needed before these disks should hold valuable data.
 - Deleting a disk is destructive and the UI asks for confirmation.
