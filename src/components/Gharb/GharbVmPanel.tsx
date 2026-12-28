@@ -18,6 +18,7 @@ import {
   getGharbEngineBundleStatus,
   prepareGharbEngine,
   getGharbWindowsVmStatus,
+  getGharbWindowsVmLog,
   startGharbWindowsVm,
   stopGharbWindowsVm,
   createGharbExternalDiskImage,
@@ -59,6 +60,7 @@ export const GharbVmPanel: React.FC = () => {
   const [windowsIso, setWindowsIso] = useState<GharbIsoStatus | null>(null);
   const [engineBundleAvailable, setEngineBundleAvailable] = useState(false);
   const [vmStatus, setVmStatus] = useState<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string } | null>(null);
+  const [vmLog, setVmLog] = useState<{ available: boolean; content: string; truncated: boolean; sizeBytes: number; modifiedAt: number } | null>(null);
   const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string; randomAccess: boolean } | null>(null);
   const [preferredDiskLocation, setPreferredDiskLocation] = useState<'internal' | 'external'>('internal');
   const [availableBytes, setAvailableBytes] = useState(0);
@@ -220,6 +222,37 @@ export const GharbVmPanel: React.FC = () => {
       setError(cause instanceof Error ? cause.message : 'تعذّر إيقاف الكمبيوتر الافتراضي.');
     } finally {
       setBusy(null);
+    }
+  };
+
+  const handleReadVmLog = async () => {
+    setBusy('vm-log');
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await getGharbWindowsVmLog();
+      setVmLog(result);
+      setNotice(result.available
+        ? `تم جلب سجل QEMU (${formatBytes(result.sizeBytes)}).`
+        : 'لا يوجد سجل محفوظ بعد؛ نفّذ محاولة تشغيل واحدة ثم أعد القراءة.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّرت قراءة سجل QEMU.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleCopyVmLog = async () => {
+    if (!vmLog) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(vmLog.content);
+        setNotice('تم نسخ سجل QEMU. أرسله في المحادثة حتى نحدد سبب التوقف.');
+      } else {
+        window.prompt('انسخ سجل QEMU من المربع التالي:', vmLog.content);
+      }
+    } catch {
+      window.prompt('انسخ سجل QEMU من المربع التالي:', vmLog.content);
     }
   };
 
@@ -484,6 +517,34 @@ export const GharbVmPanel: React.FC = () => {
         diskSizeBytes={activeVmDisk?.sizeBytes ?? 0}
         diskLocationLabel={vmDiskLocation === 'internal' ? 'الداخلي في ذاكرة الهاتف' : 'USB / SSD الخارجي'}
       />
+
+      {nativeAvailable && (
+        <section className="rounded-2xl border border-amber-200 bg-white p-5 space-y-3">
+          <div>
+            <h2 className="font-bold text-slate-900">سجل تشخيص QEMU</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">عند ظهور شاشة سوداء أو انقطاع الاتصال، اقرأ السجل من هنا. لا تحتاج إلى فتح مجلدات Android المخفية.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void handleReadVmLog()} disabled={busy !== null} className="rounded-xl bg-amber-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-40">
+              {busy === 'vm-log' ? 'جارٍ قراءة السجل...' : 'عرض سجل QEMU'}
+            </button>
+            {vmLog && (
+              <button type="button" onClick={() => void handleCopyVmLog()} className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-bold text-slate-700">
+                نسخ السجل
+              </button>
+            )}
+          </div>
+          {vmLog && (
+            <div className="space-y-2">
+              <div className="text-xs text-slate-500">
+                {vmLog.available ? `حجم الملف: ${formatBytes(vmLog.sizeBytes)}${vmLog.truncated ? ' · المعروض آخر 48KB فقط' : ''}` : 'لا يوجد ملف سجل حتى الآن.'}
+              </div>
+              <pre dir="ltr" className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-3 text-xs leading-5 text-slate-100">{vmLog.content}</pre>
+              <p className="text-xs text-slate-500">اضغط «نسخ السجل» ثم أرسله هنا؛ سأفحص رسالة الخطأ نفسها.</p>
+            </div>
+          )}
+        </section>
+      )}
 
       {vmStatus?.running && (
         <section className="space-y-3">
