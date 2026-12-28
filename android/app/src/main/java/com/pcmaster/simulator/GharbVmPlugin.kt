@@ -973,6 +973,44 @@ class GharbVmPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun getWindowsVmLog(call: PluginCall) {
+        val logFile = File(context.filesDir, "gharb/logs/windows-vm.log")
+        if (!logFile.isFile) {
+            call.resolve(JSObject().apply {
+                put("available", false)
+                put("content", "لم يُنشأ سجل تشغيل Windows بعد. شغّل محاولة واحدة ثم اضغط قراءة السجل.")
+                put("truncated", false)
+                put("sizeBytes", 0L)
+                put("modifiedAt", 0L)
+            })
+            return
+        }
+
+        try {
+            // Read only the tail so a long-running QEMU log cannot exhaust WebView memory.
+            val maxBytes = 48L * 1024L
+            val totalBytes = logFile.length()
+            val start = (totalBytes - maxBytes).coerceAtLeast(0L)
+            val content = RandomAccessFile(logFile, "r").use { input ->
+                input.seek(start)
+                val length = (totalBytes - start).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val bytes = ByteArray(length)
+                input.readFully(bytes)
+                String(bytes, Charsets.UTF_8)
+            }
+            call.resolve(JSObject().apply {
+                put("available", true)
+                put("content", content)
+                put("truncated", start > 0L)
+                put("sizeBytes", totalBytes)
+                put("modifiedAt", logFile.lastModified())
+            })
+        } catch (error: Exception) {
+            call.reject("تعذّرت قراءة سجل QEMU: ${error.message}")
+        }
+    }
+
+    @PluginMethod
     fun stopWindowsVm(call: PluginCall) {
         val prefs = vmProcessPreferences()
         val pid = prefs.getInt("pid", -1)
