@@ -552,11 +552,14 @@ class GharbVmPlugin : Plugin() {
     private fun isQemuEngineReady(): Boolean {
         val root = qemuRuntimeDirectory()
         val executable = File(root, "bin/qemu-system-x86_64")
-        val firmware = File(root, "share/qemu/bios-256k.bin")
+        val firmwareDirectory = File(root, "share/qemu")
+        val firmware = File(firmwareDirectory, "bios-256k.bin")
+        val vapicRom = File(firmwareDirectory, "kvmvapic.bin")
+        val vncKeymap = File(firmwareDirectory, "keymaps/en-us")
         val libraries = File(root, "lib")
         return qemuEnginePreferences().getBoolean("ready", false) &&
             executable.isFile && executable.canExecute() &&
-            firmware.isFile && libraries.isDirectory
+            firmware.isFile && vapicRom.isFile && vncKeymap.isFile && libraries.isDirectory
     }
 
     private fun extractQemuRuntime(destination: File) {
@@ -588,10 +591,16 @@ class GharbVmPlugin : Plugin() {
             }
 
             val executable = File(staging, "bin/qemu-system-x86_64")
-            val firmware = File(staging, "share/qemu/bios-256k.bin")
+            val firmwareDirectory = File(staging, "share/qemu")
+            val firmware = File(firmwareDirectory, "bios-256k.bin")
+            val vapicRom = File(firmwareDirectory, "kvmvapic.bin")
+            val vncKeymap = File(firmwareDirectory, "keymaps/en-us")
             val libraries = File(staging, "lib")
-            if (!executable.isFile || !firmware.isFile || !libraries.isDirectory) {
-                throw IllegalStateException("The QEMU runtime archive is missing its executable, BIOS firmware or libraries.")
+            if (!executable.isFile || !firmware.isFile || !vapicRom.isFile ||
+                !vncKeymap.isFile || !libraries.isDirectory) {
+                throw IllegalStateException(
+                    "The QEMU runtime archive is missing required BIOS/ROM files, the en-us VNC keymap or libraries."
+                )
             }
             if (!executable.setExecutable(true, false) || !executable.canExecute()) {
                 throw IllegalStateException("Android did not allow GHARB to mark the QEMU engine executable.")
@@ -668,6 +677,8 @@ class GharbVmPlugin : Plugin() {
             "-smp", "1",
             "-display", "none",
             "-nodefaults",
+            // Set the runtime data directory explicitly for BIOS/ROM and VNC keymaps.
+            "-L", File(root, "share/qemu").absolutePath,
             "-bios", firmware.absolutePath,
             "-S",
             "-no-reboot",

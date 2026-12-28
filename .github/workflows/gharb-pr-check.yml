@@ -151,6 +151,8 @@ jobs:
           test ! -s build/qemu-runtime-symlinks.txt
           test -d build/qemu-runtime/lib
           test -s build/qemu-runtime/share/qemu/bios-256k.bin
+          test -s build/qemu-runtime/share/qemu/kvmvapic.bin
+          test -s build/qemu-runtime/share/qemu/keymaps/en-us
           readelf -h build/qemu-runtime/bin/qemu-system-x86_64 | grep 'AArch64' > /dev/null
           dpkg-deb -f "$DEB" Package Version Architecture Depends | tee build/qemu-package-control.txt
           curl --fail --location --retry 3 --retry-delay 2 "https://download.qemu.org/qemu-11.1.4.tar.xz" -o build/qemu-source/qemu-11.1.4.tar.xz
