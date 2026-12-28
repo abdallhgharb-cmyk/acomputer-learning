@@ -810,7 +810,119 @@ class GharbVmPlugin : Plugin() {
         }
         smoke.destroyForcibly()
         smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+
+        // Exercise the exact native FD inheritance + QEMU fdset route used for
+        // SAF ISO/disk images. This catches descriptor permission failures before
+        // the user attempts to boot Windows.
+        verifyQemuFdSetAccess(root)
         return version.lineSequence().firstOrNull().orEmpty()
+    }
+
+    private fun verifyQemuFdSetAccess(root: File) {
+        val executable = File(root, "bin/qemu-system-x86_64")
+        val firmwareDirectory = File(root, "share/qemu")
+        val firmware = File(firmwareDirectory, "bios-256k.bin")
+        val linker = File("/system/bin/linker64")
+        if (!linker.canExecute()) {
+            throw IllegalStateException("Android 64-bit system linker is unavailable for the fdset test.")
+        }
+
+        val probe = File(context.cacheDir, "gharb-fdset-smoke-${System.currentTimeMillis()}.img")
+        val log = File(root, "qemu-fdset-smoke.log")
+        var probeFd = -1
+        var logFd = -1
+        var pid = -1
+        try {
+            RandomAccessFile(probe, "rw").use { image ->
+                image.setLength(4L * 1024L * 1024L)
+                image.fd.sync()
+            }
+            val probeDescriptor = android.os.ParcelFileDescriptor.open(
+                probe,
+                android.os.ParcelFileDescriptor.MODE_READ_WRITE
+            )
+            probeFd = probeDescriptor.use { it.detachFd() }
+            if (probeFd <= 2) {
+                throw IllegalStateException("The fdset probe did not receive a usable file descriptor.")
+            }
+
+            val logDescriptor = android.os.ParcelFileDescriptor.open(
+                log,
+                android.os.ParcelFileDescriptor.MODE_CREATE or
+                    android.os.ParcelFileDescriptor.MODE_TRUNCATE or
+                    android.os.ParcelFileDescriptor.MODE_WRITE_ONLY
+            )
+            logFd = logDescriptor.use { it.detachFd() }
+
+            val arguments = arrayOf(
+                executable.absolutePath,
+                "-machine", "pc,accel=tcg",
+                "-cpu", "qemu64",
+                "-m", "128",
+                "-smp", "1",
+                "-display", "none",
+                "-vga", "std",
+                "-L", firmwareDirectory.absolutePath,
+                "-bios", firmware.absolutePath,
+                "-add-fd", "fd=$probeFd,set=97,opaque=rdwr:gharb-fdset-disk-smoke",
+                "-drive", "file=/dev/fdset/97,if=ide,index=0,format=raw,cache=writeback",
+                "-add-fd", "fd=$probeFd,set=98,opaque=rdonly:gharb-fdset-cdrom-smoke",
+                "-drive", "file=/dev/fdset/98,if=ide,index=2,media=cdrom,readonly=on",
+                // Keep the guest CPU paused; this test is about opening both
+                // block backends and bringing up the VNC endpoint, not booting media.
+                "-S",
+                "-vnc", "127.0.0.1:0,websocket=5701",
+                "-monitor", "none",
+                "-serial", "none",
+                "-parallel", "none"
+            )
+            val environment = arrayOf(
+                "LD_LIBRARY_PATH=${File(root, "lib").absolutePath}",
+                "QEMU_DATADIR=${firmwareDirectory.absolutePath}",
+                "HOME=${context.filesDir.absolutePath}",
+                "TMPDIR=${context.cacheDir.absolutePath}",
+                "ANDROID_ROOT=/system",
+                "ANDROID_DATA=/data",
+                "PATH=/system/bin"
+            )
+
+            pid = GharbNativeProcess.start(
+                linker.absolutePath,
+                arguments,
+                environment,
+                root.absolutePath,
+                intArrayOf(probeFd),
+                logFd
+            )
+            if (pid <= 0) {
+                throw IllegalStateException("Native fdset probe could not start QEMU (error $pid).")
+            }
+
+            val processAlive = { GharbNativeProcess.poll(pid) == -1 }
+            Thread.sleep(200)
+            if (!processAlive()) {
+                val exitCode = GharbNativeProcess.poll(pid)
+                val output = if (log.isFile) log.readText().takeLast(2400) else ""
+                throw IllegalStateException("QEMU could not open inherited disk/ISO descriptors through fdsets (code $exitCode): $output")
+            }
+            try {
+                verifyVncWebSocket(5701, processAlive)
+            } catch (error: Exception) {
+                val output = if (log.isFile) log.readText().takeLast(2400) else ""
+                throw IllegalStateException("QEMU fdset disk/ISO open test failed: ${error.message}. $output")
+            }
+        } finally {
+            if (pid > 0) {
+                try { GharbNativeProcess.stop(pid) } catch (_: Exception) {}
+            }
+            try {
+                if (probeFd >= 0) android.os.ParcelFileDescriptor.adoptFd(probeFd).close()
+            } catch (_: Exception) {}
+            try {
+                if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close()
+            } catch (_: Exception) {}
+            probe.delete()
+        }
     }
 
     @PluginMethod
