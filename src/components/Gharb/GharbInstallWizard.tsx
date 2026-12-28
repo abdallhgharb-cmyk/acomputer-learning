@@ -23,8 +23,8 @@ type Props = {
 export const GharbInstallWizard: React.FC<Props> = ({
   nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, vmRunning, startingVm, onInstall, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes,
 }) => {
-  const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 1536, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
-  const [savedConfig, setSavedConfig] = useState({ ramMiB: 1536, cpuCores: 2 });
+  const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 2048, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
+  const [savedConfig, setSavedConfig] = useState({ ramMiB: 2048, cpuCores: 2 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
