@@ -878,12 +878,12 @@ class GharbVmPlugin : Plugin() {
                 "-vga", "std",
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
-                // Match QEMU's documented fdset pattern: both access modes share one set,
-                // and QEMU selects the descriptor whose O_ACCMODE matches each drive.
+                // Keep the read-write disk and read-only ISO in separate fdsets so QEMU
+                // never has to choose between different access modes in one set.
                 "-add-fd", "fd=$probeDiskFd,set=97,opaque=rdwr:gharb-fdset-disk-smoke",
-                "-add-fd", "fd=$probeIsoFd,set=97,opaque=rdonly:gharb-fdset-cdrom-smoke",
+                "-add-fd", "fd=$probeIsoFd,set=98,opaque=rdonly:gharb-fdset-cdrom-smoke",
                 "-drive", "file=/dev/fdset/97,if=ide,index=0,format=raw,cache=writeback",
-                "-drive", "file=/dev/fdset/97,if=ide,index=2,media=cdrom,readonly=on",
+                "-drive", "file=/dev/fdset/98,if=ide,index=2,media=cdrom,readonly=on",
                 // Keep the guest CPU paused; this test is about opening both
                 // block backends and bringing up the VNC endpoint, not booting media.
                 "-S",
@@ -1101,8 +1101,8 @@ class GharbVmPlugin : Plugin() {
                     "-bios", firmware.absolutePath,
                     "-vga", "std",
                     "-k", "en-us",
-                    // Use QEMU's pre-opened fdset backend instead of reopening SAF paths via
-                    // /proc/self/fd. Android's document-provider permissions may reject that reopen.
+                    // Pass each pre-opened SAF descriptor through its own fdset. This avoids
+                    // mixing O_RDWR and O_RDONLY backends under the same /dev/fdset path.
                     "-add-fd", "fd=$diskFd,set=1,opaque=rdwr:GHARB-Windows-disk",
                     "-drive", "file=/dev/fdset/1,if=ide,index=0,format=raw,cache=writeback",
                     "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
@@ -1121,9 +1121,9 @@ class GharbVmPlugin : Plugin() {
                 if (installMode) {
                     // QEMU takes a duplicate of the inherited, already-authorized SAF descriptor.
                     args.add("-add-fd")
-                    args.add("fd=$isoFd,set=1,opaque=rdonly:Windows-installation-ISO")
+                    args.add("fd=$isoFd,set=2,opaque=rdonly:Windows-installation-ISO")
                     args.add("-drive")
-                    args.add("file=/dev/fdset/1,if=ide,index=2,media=cdrom,readonly=on")
+                    args.add("file=/dev/fdset/2,if=ide,index=2,media=cdrom,readonly=on")
                 }
 
                 val logDirectory = File(context.filesDir, "gharb/logs")
