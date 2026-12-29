@@ -1302,7 +1302,9 @@ class GharbVmPlugin : Plugin() {
         activityManager.getMemoryInfo(memoryInfo)
         val availableMiB = (memoryInfo.availMem / (1024L * 1024L)).toInt()
         // Reserve at least 1.5 GiB for Android and cap the first GHARB profile at 3 GiB.
-        val maxRamMiB = (availableMiB - 1536).coerceIn(512, 3072)
+        // Align the slider ceiling to the 256 MiB quantum enforced by setVmConfig.
+        val ramBudgetMiB = availableMiB - 1536
+        val maxRamMiB = ((ramBudgetMiB / 256) * 256).coerceIn(512, 3072)
         val maxCpuCores = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val prefs = vmConfigPreferences()
         val ramMiB = (prefs.getInt("ram_mib", 2048)).coerceIn(512, maxRamMiB)
