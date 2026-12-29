@@ -68,6 +68,7 @@ export const GharbVmPanel: React.FC = () => {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [engineFeedback, setEngineFeedback] = useState<{ kind: 'loading' | 'success' | 'error'; message: string } | null>(null);
   const minimumVmDiskBytes = 32 * 1024 ** 3;
   const internalDisk = disks.find(disk => disk.sizeBytes >= minimumVmDiskBytes) ?? null;
   const usableExternalDisk = externalDisk?.randomAccess && externalDisk.sizeBytes >= minimumVmDiskBytes ? externalDisk : null;
@@ -268,18 +269,31 @@ export const GharbVmPanel: React.FC = () => {
 
   const handlePrepareEngine = async () => {
     if (!engineBundleAvailable) {
-      setError('حزمة QEMU غير موجودة داخل نسخة APK الحالية.');
+      const message = 'حزمة QEMU غير موجودة داخل نسخة APK الحالية.';
+      setError(message);
+      setEngineFeedback({ kind: 'error', message });
       return;
     }
     setBusy('prepare-engine');
     setNotice(null);
     setError(null);
+    setEngineFeedback({
+      kind: 'loading',
+      message: 'بدأ الفحص: استخراج ملفات QEMU، ثم اختبار x86-64/TCG وBIOS وVNC وملفات القرص وISO.',
+    });
     try {
       const result = await prepareGharbEngine();
-      setNotice(result.message || `تم اختبار ${result.version} بنجاح.`);
+      const message = result.message || `تم اختبار ${result.version} بنجاح.`;
+      setNotice(message);
+      setEngineFeedback({
+        kind: 'success',
+        message: `نجح فحص المحرك: ${result.version}. هذا يؤكد اجتياز اختبارات QEMU الأساسية، وليس اكتمال تثبيت Windows.`,
+      });
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'تعذّر تجهيز محرك QEMU.');
+      const message = cause instanceof Error ? cause.message : 'تعذّر تجهيز محرك QEMU.';
+      setError(message);
+      setEngineFeedback({ kind: 'error', message });
     } finally {
       setBusy(null);
     }
@@ -510,6 +524,7 @@ export const GharbVmPanel: React.FC = () => {
         onInstall={() => void handleStartWindowsVm()}
         engineBundleAvailable={engineBundleAvailable}
         preparingEngine={busy === 'prepare-engine'}
+        engineFeedback={engineFeedback}
         onPrepareEngine={() => void handlePrepareEngine()}
         isoSelected={windowsIso?.selected === true}
         isoReadable={windowsIso?.readable === true}
