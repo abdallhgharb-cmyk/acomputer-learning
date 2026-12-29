@@ -959,7 +959,10 @@ class GharbVmPlugin : Plugin() {
 
     @PluginMethod
     fun prepareEngine(call: PluginCall) {
-        Thread {
+        // QEMU extraction and smoke tests outlive the synchronous plugin invocation.
+        // Retain the call through the bridge and release it after its single result.
+        saveCall(call)
+        val worker = Thread({
             try {
                 val runtime = qemuRuntimeDirectory()
                 val executable = File(runtime, "bin/qemu-system-x86_64")
@@ -981,11 +984,23 @@ class GharbVmPlugin : Plugin() {
                     put("version", version)
                     put("message", "تم تجهيز محرك QEMU واختبار تشغيله داخل GHARB.")
                 })
-            } catch (error: Exception) {
-                qemuEnginePreferences().edit().putBoolean("ready", false).apply()
-                call.reject("تعذّر تجهيز محرك QEMU: ${error.message}")
+            } catch (error: Throwable) {
+                try {
+                    qemuEnginePreferences().edit().putBoolean("ready", false).apply()
+                } catch (_: Throwable) {}
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                call.reject("تعذّر تجهيز محرك QEMU: $detail")
+            } finally {
+                releaseCall(call)
             }
-        }.start()
+        }, "gharb-qemu-engine-prepare")
+        try {
+            worker.start()
+        } catch (error: Throwable) {
+            releaseCall(call)
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            call.reject("تعذّر بدء فحص محرك QEMU: $detail")
+        }
     }
 
     private fun vmProcessPreferences() =
