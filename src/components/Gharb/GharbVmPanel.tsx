@@ -202,7 +202,9 @@ export const GharbVmPanel: React.FC = () => {
         vncWebSocketPort: result.vncWebSocketPort,
         logPath: result.logPath,
       });
-      setNotice(installMode ? 'تم تشغيل محرك QEMU. جارٍ الاتصال بشاشة مثبت Windows.' : `تم تشغيل Windows من القرص ${vmDiskLocation === 'internal' ? 'الداخلي' : 'الخارجي'}.`);
+      setNotice(installMode
+        ? 'بدأ محرك QEMU وفتح منفذ شاشة VNC. تحقّق من ظهور شاشة مثبت Windows؛ نجاح التشغيل لا يؤكد اكتمال تثبيت النظام.'
+        : `بدأ محرك QEMU بمحاولة الإقلاع من القرص ${vmDiskLocation === 'internal' ? 'الداخلي' : 'الخارجي'}؛ لم يتم تأكيد دخول Windows بعد.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر بدء تثبيت Windows.');
       try { setVmStatus(await getGharbWindowsVmStatus()); } catch {}
@@ -549,7 +551,7 @@ export const GharbVmPanel: React.FC = () => {
       {vmStatus?.running && (
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <div className="text-sm font-bold text-emerald-700">الكمبيوتر الافتراضي يعمل · PID {vmStatus.pid}</div>
+            <div className="text-sm font-bold text-emerald-700">عملية QEMU تعمل · PID {vmStatus.pid}</div>
             <button type="button" onClick={() => void handleStopWindowsVm()} disabled={busy !== null} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
               {busy === 'stop-vm' ? 'جارٍ الإيقاف...' : 'إيقاف Windows VM'}
             </button>
