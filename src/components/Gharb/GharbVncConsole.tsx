@@ -202,6 +202,10 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
           serverInit(header);
           handshake = 4;
         } else {
+          // RFB messages may arrive in separate WebSocket events. Once the current
+          // buffer is consumed, wait for the next event instead of treating
+          // buffer[0] (undefined) as an invalid server message and closing VNC.
+          if (buffer.length === 0) return;
           const messageType = buffer[0];
           if (messageType === 0) {
             if (buffer.length < 4) return;
