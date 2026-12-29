@@ -19,10 +19,11 @@ type Props = {
   diskRandomAccess: boolean;
   diskSizeBytes: number;
   diskLocationLabel: string;
+  engineFeedback: { kind: 'loading' | 'success' | 'error'; message: string } | null;
 };
 
 export const GharbInstallWizard: React.FC<Props> = ({
-  nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, vmRunning, startingVm, onInstall, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes, diskLocationLabel,
+  nativeAvailable, engineReady, engineBundleAvailable, preparingEngine, onPrepareEngine, installActionAvailable, vmRunning, startingVm, onInstall, isoSelected, isoReadable, isoValidated, diskSelected, diskRandomAccess, diskSizeBytes, diskLocationLabel, engineFeedback,
 }) => {
   const [config, setConfig] = useState<GharbVmConfig>({ ramMiB: 2048, cpuCores: 2, maxRamMiB: 2048, maxCpuCores: 2 });
   const [savedConfig, setSavedConfig] = useState({ ramMiB: 2048, cpuCores: 2 });
@@ -116,6 +117,19 @@ export const GharbInstallWizard: React.FC<Props> = ({
         <button type="button" onClick={onPrepareEngine} disabled={!nativeAvailable || !engineBundleAvailable || engineReady || preparingEngine} className="w-full rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-sky-800 disabled:opacity-40">
           {preparingEngine ? 'جارٍ استخراج واختبار QEMU...' : engineReady ? 'محرك QEMU اجتاز اختبار التشغيل' : 'تجهيز واختبار محرك QEMU'}
         </button>
+        {engineFeedback && (
+          <div
+            role={engineFeedback.kind === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+            className={engineFeedback.kind === 'error'
+              ? 'rounded-xl border border-red-200 bg-red-50 p-3 text-sm leading-6 text-red-800'
+              : engineFeedback.kind === 'success'
+                ? 'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800'
+                : 'rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm leading-6 text-sky-800'}
+          >
+            {engineFeedback.message}
+          </div>
+        )}
       </div>
 
       <button type="button" onClick={() => void handleInstall()} disabled={!canInstall || busy || startingVm || vmRunning} title={!configReady ? 'جارٍ قراءة إعدادات الجهاز' : !engineReady ? 'محرك TCG لم يجتز اختبار الجاهزية' : !installActionAvailable ? 'وظيفة تشغيل التثبيت الأصلية لم تُدمج بعد' : resourcesDirty ? 'سيحفظ GHARB إعدادات الذاكرة والأنوية تلقائيًا قبل التشغيل' : undefined} className="w-full min-h-14 rounded-xl bg-indigo-700 text-white font-black flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed">
