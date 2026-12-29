@@ -776,7 +776,7 @@ class GharbVmPlugin : Plugin() {
             "-cpu", "qemu64",
             "-m", "256",
             "-smp", "1",
-            "-display", "none",
+            "-display", "vnc=127.0.0.1:0,websocket=5700",
             // Do not use -nodefaults or -S here: this test must execute the BIOS
             // with a real VGA device, not merely keep a headless process alive.
             "-vga", "std",
@@ -874,7 +874,7 @@ class GharbVmPlugin : Plugin() {
                 "-cpu", "qemu64",
                 "-m", "128",
                 "-smp", "1",
-                "-display", "none",
+                "-display", "vnc=127.0.0.1:0,websocket=5701",
                 "-vga", "std",
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
@@ -887,7 +887,6 @@ class GharbVmPlugin : Plugin() {
                 // Keep the guest CPU paused; this test is about opening both
                 // block backends and bringing up the VNC endpoint, not booting media.
                 "-S",
-                "-vnc", "127.0.0.1:0,websocket=5701",
                 "-monitor", "none",
                 "-serial", "none",
                 "-parallel", "none"
@@ -1121,14 +1120,13 @@ class GharbVmPlugin : Plugin() {
                     "-add-fd", "fd=$diskFd,set=1,opaque=rdwr:GHARB-Windows-disk",
                     "-drive", "file=/dev/fdset/1,if=ide,index=0,format=raw,cache=writeback",
                     "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
-                    "-display", "none",
+                    "-display", "vnc=127.0.0.1:0,websocket=5700",
                     "-rtc", "base=localtime",
                     "-usb",
                     "-device", "usb-tablet",
                     "-device", "usb-kbd",
                     "-netdev", "user,id=net0",
                     "-device", "e1000,netdev=net0",
-                    "-vnc", "127.0.0.1:0,websocket=5700",
                     "-monitor", "none",
                     "-serial", "none",
                     "-parallel", "none"
