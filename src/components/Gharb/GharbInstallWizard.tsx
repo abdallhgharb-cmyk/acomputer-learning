@@ -29,31 +29,56 @@ export const GharbInstallWizard: React.FC<Props> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [configReady, setConfigReady] = useState(false);
 
   useEffect(() => {
-    if (!nativeAvailable) return;
+    if (!nativeAvailable) {
+      setConfigReady(false);
+      return;
+    }
+    let active = true;
+    setConfigReady(false);
     void getGharbVmConfig().then(result => {
+      if (!active) return;
       setConfig(result);
       setSavedConfig({ ramMiB: result.ramMiB, cpuCores: result.cpuCores });
-    }).catch(() => setError('تعذّر قراءة إعدادات الآلة الافتراضية.'));
+      setError(null);
+      setConfigReady(true);
+    }).catch(() => {
+      if (!active) return;
+      setError('تعذّر قراءة إعدادات الآلة الافتراضية؛ لن يبدأ التثبيت بإعدادات افتراضية غير مؤكدة.');
+      setConfigReady(false);
+    });
+    return () => { active = false; };
   }, [nativeAvailable]);
 
-  const save = async (next: Pick<GharbVmConfig, 'ramMiB' | 'cpuCores'>) => {
+  const save = async (next: Pick<GharbVmConfig, 'ramMiB' | 'cpuCores'>): Promise<boolean> => {
     setBusy(true); setError(null); setSaved(false);
     try {
       const result = await setGharbVmConfig(next);
       setConfig(result);
       setSavedConfig({ ramMiB: result.ramMiB, cpuCores: result.cpuCores });
       setSaved(true);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر حفظ الإعدادات.');
+      return false;
     } finally { setBusy(false); }
   };
 
   const diskReady = diskSelected && diskRandomAccess && diskSizeBytes >= 32 * 1024 ** 3;
   const mediaReady = isoSelected && isoReadable && isoValidated && diskReady;
   const resourcesDirty = config.ramMiB !== savedConfig.ramMiB || config.cpuCores !== savedConfig.cpuCores;
-  const canInstall = nativeAvailable && engineReady && mediaReady && installActionAvailable && !resourcesDirty;
+  const canInstall = nativeAvailable && configReady && engineReady && mediaReady && installActionAvailable;
+
+  const handleInstall = async () => {
+    if (!canInstall || busy || startingVm || vmRunning) return;
+    if (resourcesDirty) {
+      const savedSuccessfully = await save({ ramMiB: config.ramMiB, cpuCores: config.cpuCores });
+      if (!savedSuccessfully) return;
+    }
+    onInstall();
+  };
 
   return (
     <section className="rounded-2xl border border-indigo-200 bg-white p-5 sm:p-6 space-y-4">
@@ -67,18 +92,18 @@ export const GharbInstallWizard: React.FC<Props> = ({
         <div className="rounded-xl border border-slate-200 p-4 space-y-3">
           <div className="flex items-center gap-2 font-bold text-slate-900"><MemoryStick className="w-5 h-5 text-indigo-600"/> الذاكرة الافتراضية</div>
           <div className="text-2xl font-black tabular-nums">{config.ramMiB} MB</div>
-          <input aria-label="RAM MiB" type="range" min="512" max={Math.max(512, Math.min(3072, config.maxRamMiB))} step="256" value={Math.min(config.ramMiB, Math.max(512, Math.min(3072, config.maxRamMiB)))} disabled={!nativeAvailable || busy} onChange={e => { setConfig(current => ({ ...current, ramMiB: Number(e.target.value) })); setSaved(false); }} className="w-full accent-indigo-600"/>
+          <input aria-label="RAM MiB" type="range" min="512" max={Math.max(512, Math.min(3072, config.maxRamMiB))} step="256" value={Math.min(config.ramMiB, Math.max(512, Math.min(3072, config.maxRamMiB)))} disabled={!nativeAvailable || !configReady || busy} onChange={e => { setConfig(current => ({ ...current, ramMiB: Number(e.target.value) })); setSaved(false); }} className="w-full accent-indigo-600"/>
           <p className="text-xs text-slate-500">حد GHARB التحضيري: {Math.min(3072, config.maxRamMiB)} MB. نترك بقية الذاكرة لأندرويد.</p>
         </div>
         <div className="rounded-xl border border-slate-200 p-4 space-y-3">
           <div className="flex items-center gap-2 font-bold text-slate-900"><Cpu className="w-5 h-5 text-indigo-600"/> أنوية المعالج الافتراضي</div>
           <div className="text-2xl font-black tabular-nums">{config.cpuCores} نواة</div>
-          <input aria-label="Virtual CPU cores" type="range" min="1" max={Math.max(1, Math.min(4, config.maxCpuCores))} step="1" value={Math.min(config.cpuCores, Math.max(1, Math.min(4, config.maxCpuCores)))} disabled={!nativeAvailable || busy} onChange={e => { setConfig(current => ({ ...current, cpuCores: Number(e.target.value) })); setSaved(false); }} className="w-full accent-indigo-600"/>
+          <input aria-label="Virtual CPU cores" type="range" min="1" max={Math.max(1, Math.min(4, config.maxCpuCores))} step="1" value={Math.min(config.cpuCores, Math.max(1, Math.min(4, config.maxCpuCores)))} disabled={!nativeAvailable || !configReady || busy} onChange={e => { setConfig(current => ({ ...current, cpuCores: Number(e.target.value) })); setSaved(false); }} className="w-full accent-indigo-600"/>
           <p className="text-xs text-slate-500">عدد الأنوية المتاح للنظام المضيف: {config.maxCpuCores}.</p>
         </div>
       </div>
 
-      <button type="button" onClick={() => void save({ ramMiB: config.ramMiB, cpuCores: config.cpuCores })} disabled={!nativeAvailable || !resourcesDirty || busy} className="w-full rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-bold text-indigo-800 disabled:opacity-40">
+      <button type="button" onClick={() => void save({ ramMiB: config.ramMiB, cpuCores: config.cpuCores })} disabled={!nativeAvailable || !configReady || !resourcesDirty || busy} className="w-full rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-bold text-indigo-800 disabled:opacity-40">
         {busy ? 'جارٍ حفظ الموارد...' : 'حفظ إعدادات الذاكرة والأنوية'}
       </button>
 
@@ -93,9 +118,10 @@ export const GharbInstallWizard: React.FC<Props> = ({
         </button>
       </div>
 
-      <button type="button" onClick={onInstall} disabled={!canInstall || busy || startingVm || vmRunning} title={!engineReady ? 'محرك TCG لم يجتز اختبار الجاهزية' : !installActionAvailable ? 'وظيفة تشغيل التثبيت الأصلية لم تُدمج بعد' : resourcesDirty ? 'احفظ إعدادات الذاكرة والأنوية أولاً' : undefined} className="w-full min-h-14 rounded-xl bg-indigo-700 text-white font-black flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed">
+      <button type="button" onClick={() => void handleInstall()} disabled={!canInstall || busy || startingVm || vmRunning} title={!configReady ? 'جارٍ قراءة إعدادات الجهاز' : !engineReady ? 'محرك TCG لم يجتز اختبار الجاهزية' : !installActionAvailable ? 'وظيفة تشغيل التثبيت الأصلية لم تُدمج بعد' : resourcesDirty ? 'سيحفظ GHARB إعدادات الذاكرة والأنوية تلقائيًا قبل التشغيل' : undefined} className="w-full min-h-14 rounded-xl bg-indigo-700 text-white font-black flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed">
         <PlayCircle className="w-5 h-5"/> {startingVm ? 'جارٍ تشغيل مثبت Windows...' : vmRunning ? 'مثبت Windows يعمل' : 'بدء تثبيت Windows 10'}
       </button>
+      {resourcesDirty && <div role="status" className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs leading-5 text-sky-900">تم تغيير الذاكرة أو الأنوية. عند الضغط على «بدء تثبيت Windows»، سيحفظ GHARB القيم الجديدة تلقائيًا أولاً، ثم يبدأ التشغيل. لن يغيّر ملف ISO أو القرص المحدد.</div>}
       <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-5">
         <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5"/>
 عند نجاح الفحوص، يبدأ هذا الزر محرك QEMU باستخدام ملف ISO والقرص الداخلي أو USB المحدد. سيظهر بعد ذلك عرض الشاشة الافتراضية. نجاح بدء المحرك لا يضمن اكتمال تثبيت Windows؛ يجب متابعة شاشة المثبّت.
