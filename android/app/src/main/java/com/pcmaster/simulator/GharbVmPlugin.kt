@@ -763,7 +763,6 @@ class GharbVmPlugin : Plugin() {
         val firmware = File(firmwareDirectory, "bios-256k.bin")
         val vgaFirmware = File(firmwareDirectory, "vgabios-stdvga.bin")
         val log = File(root, "qemu-tcg-smoke.log")
-        val (vncDisplay, vncWebSocketPort) = allocateVncPorts()
         val linker = File("/system/bin/linker64")
         if (!linker.canExecute()) {
             throw IllegalStateException("Android 64-bit system linker is unavailable.")
@@ -771,54 +770,80 @@ class GharbVmPlugin : Plugin() {
         if (!vgaFirmware.isFile) {
             throw IllegalStateException("QEMU runtime is missing the standard VGA BIOS (vgabios-stdvga.bin).")
         }
-        val builder = ProcessBuilder(
-            linker.absolutePath,
-            executable.absolutePath,
-            "-machine", "pc,accel=tcg",
-            "-cpu", "qemu64",
-            "-m", "256",
-            "-smp", "1",
-            "-display", "vnc=127.0.0.1:$vncDisplay,websocket=$vncWebSocketPort",
-            // Do not use -nodefaults or -S here: this test must execute the BIOS
-            // with a real VGA device, not merely keep a headless process alive.
-            "-vga", "std",
-            "-k", "en-us",
-            "-L", firmwareDirectory.absolutePath,
-            "-bios", firmware.absolutePath,
-            "-no-reboot",
-            "-monitor", "none",
-            "-serial", "none",
-            "-parallel", "none",
-        ).directory(root).redirectErrorStream(true).redirectOutput(log)
-        val environment = builder.environment()
-        environment["LD_LIBRARY_PATH"] = File(root, "lib").absolutePath
-        environment["QEMU_DATADIR"] = firmwareDirectory.absolutePath
-        environment["HOME"] = context.filesDir.absolutePath
-        environment["TMPDIR"] = context.cacheDir.absolutePath
-        val smoke = builder.start()
-        val stayedAlive = !smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
-        if (!stayedAlive) {
-            val output = if (log.isFile) log.readText() else ""
-            throw IllegalStateException("QEMU could not boot the x86 PC using TCG/VGA: ${output.take(1200)}")
-        }
-        try {
-            verifyVncWebSocket(vncWebSocketPort) { smoke.isAlive }
-        } catch (error: Exception) {
+
+        // A successful ServerSocket probe cannot reserve the port for QEMU. Retry
+        // with a different pair if another local process wins the bind race.
+        val attemptedPorts = mutableSetOf<Int>()
+        var lastPortConflict = ""
+        var vncReady = false
+        for (attempt in 0 until 8) {
+            val (vncDisplay, vncWebSocketPort) = allocateVncPorts(attemptedPorts)
+            attemptedPorts.add(vncWebSocketPort)
+            val builder = ProcessBuilder(
+                linker.absolutePath,
+                executable.absolutePath,
+                "-machine", "pc,accel=tcg",
+                "-cpu", "qemu64",
+                "-m", "256",
+                "-smp", "1",
+                "-display", "vnc=127.0.0.1:$vncDisplay,websocket=$vncWebSocketPort",
+                // This smoke test executes BIOS with a real VGA device.
+                "-vga", "std",
+                "-k", "en-us",
+                "-L", firmwareDirectory.absolutePath,
+                "-bios", firmware.absolutePath,
+                "-no-reboot",
+                "-monitor", "none",
+                "-serial", "none",
+                "-parallel", "none",
+            ).directory(root).redirectErrorStream(true).redirectOutput(log)
+            val environment = builder.environment()
+            environment["LD_LIBRARY_PATH"] = File(root, "lib").absolutePath
+            environment["QEMU_DATADIR"] = firmwareDirectory.absolutePath
+            environment["HOME"] = context.filesDir.absolutePath
+            environment["TMPDIR"] = context.cacheDir.absolutePath
+
+            val smoke = builder.start()
+            val stayedAlive = !smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+            if (!stayedAlive) {
+                val output = if (log.isFile) log.readText() else ""
+                if (isVncPortConflict(output)) {
+                    lastPortConflict = output.takeLast(1200)
+                    continue
+                }
+                throw IllegalStateException("QEMU could not boot the x86 PC using TCG/VGA: ${output.take(1200)}")
+            }
+
+            try {
+                verifyVncWebSocket(vncWebSocketPort) { smoke.isAlive }
+            } catch (error: Exception) {
+                smoke.destroyForcibly()
+                smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+                val output = if (log.isFile) log.readText().takeLast(2400) else ""
+                if (isVncPortConflict("$output ${error.message}")) {
+                    lastPortConflict = output.takeLast(1200).ifBlank { error.message.orEmpty() }
+                    continue
+                }
+                throw IllegalStateException("QEMU BIOS/VGA started, but the VNC WebSocket/RFB handshake failed: ${error.message}. ${output}")
+            }
+
             smoke.destroyForcibly()
             smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
-            val output = if (log.isFile) log.readText().takeLast(2400) else ""
-            throw IllegalStateException("QEMU BIOS/VGA started, but the VNC WebSocket/RFB handshake failed: ${error.message}. ${output}")
+            vncReady = true
+            break
         }
-        smoke.destroyForcibly()
-        smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+        if (!vncReady) {
+            throw IllegalStateException(
+                "تعذّر تشغيل فحص شاشة QEMU بعد 8 محاولات بمنافذ مختلفة. " +
+                    "آخر تعارض: ${lastPortConflict.ifBlank { "لم يتمكن QEMU من حجز منافذ VNC." }}"
+            )
+        }
 
         // Exercise the exact native FD inheritance + QEMU fdset route used for
-        // SAF ISO/disk images. This catches descriptor permission failures before
-        // the user attempts to boot Windows.
+        // SAF ISO/disk images before the user attempts to boot Windows.
         verifyQemuFdSetAccess(root)
         return version.lineSequence().firstOrNull().orEmpty()
     }
-
     private fun verifyQemuFdSetAccess(root: File) {
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmwareDirectory = File(root, "share/qemu")
@@ -1011,8 +1036,13 @@ class GharbVmPlugin : Plugin() {
      * Pick a free local VNC display and WebSocket port pair. A previous crashed
      * QEMU process may have left the default ports occupied, so never assume 5900/5700.
      */
-    private fun allocateVncPorts(): Pair<Int, Int> {
-        for (webSocketPort in 5700..5799) {
+    private fun allocateVncPorts(excludedWebSocketPorts: Set<Int> = emptySet()): Pair<Int, Int> {
+        // Start at a moving offset and never reuse a pair during one smoke-test retry cycle.
+        // The socket probes are advisory only: QEMU may lose the bind race after they close.
+        val startOffset = (System.nanoTime() % 100L).toInt()
+        for (offset in 0 until 100) {
+            val webSocketPort = 5700 + ((startOffset + offset) % 100)
+            if (webSocketPort in excludedWebSocketPorts) continue
             val displayPort = webSocketPort + 200
             val webSocketFree = try {
                 ServerSocket().use { socket ->
@@ -1032,6 +1062,13 @@ class GharbVmPlugin : Plugin() {
             if (displayFree) return Pair(displayPort - 5900, webSocketPort)
         }
         throw IllegalStateException("كل منافذ VNC المحلية من 5700 إلى 5799 مشغولة؛ أوقف جلسة QEMU القديمة ثم أعد المحاولة.")
+    }
+
+    private fun isVncPortConflict(output: String): Boolean {
+        val normalized = output.lowercase()
+        return normalized.contains("failed to find an available port") ||
+            normalized.contains("address already in use") ||
+            normalized.contains("bind: address already in use")
     }
 
     @PluginMethod
