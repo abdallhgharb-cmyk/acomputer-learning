@@ -500,7 +500,7 @@ class GharbVmPlugin : Plugin() {
         } catch (_: Exception) { false }
         val randomAccess = try {
             if (!exists || uri == null || size < 32L * 1024L * 1024L * 1024L ||
-                permission?.isReadPermission != true || permission.isWritePermission != true) false else {
+                permission?.isReadPermission != true || permission?.isWritePermission != true) false else {
                 context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
                     val actualLength = android.system.Os.lseek(
                         descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
