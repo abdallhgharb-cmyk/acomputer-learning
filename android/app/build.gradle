@@ -63,6 +63,16 @@ android {
             resValue "string", "title_activity_main", "GHARB Diagnostic"
             matchingFallbacks = ['debug']
         }
+        bootfix {
+            // Unique package ID: this boot-media fix can be installed without replacing
+            // an older GHARB touch or diagnostic build and without touching its app data.
+            initWith debug
+            applicationIdSuffix ".gharbbootfix"
+            versionNameSuffix "-gharbbootfix"
+            resValue "string", "app_name", "GHARB Boot Fix"
+            resValue "string", "title_activity_main", "GHARB Boot Fix"
+            matchingFallbacks = ['debug']
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release

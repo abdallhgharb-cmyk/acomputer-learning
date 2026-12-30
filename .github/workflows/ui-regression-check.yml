@@ -50,7 +50,7 @@ jobs:
           name: gharb-qemu-runtime
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 52412638033
+          run-id: 52854208276
           path: android/app/src/main/assets
 
       - name: Verify bundled QEMU runtime
@@ -66,14 +66,19 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleDiagnostic
+          ./gradlew assembleDebug assembleDiagnostic assembleBootfix
 
       - name: Verify APK package and signature
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          DIAGNOSTIC_APK="android/app/build/outputs/apk/diagnostic/app-diagnostic.apk"
+          BOOTFIX_APK="android/app/build/outputs/apk/bootfix/app-bootfix.apk"
           test -s "$APK"
+          test -s "$DIAGNOSTIC_APK"
+          test -s "$BOOTFIX_APK"
           keytool -printcert -jarfile "$APK" | tee build-apk-signature.txt
+          keytool -printcert -jarfile "$BOOTFIX_APK" | tee build-bootfix-apk-signature.txt
 
       - name: Upload GHARB touchscreen debug APK
         uses: actions/upload-artifact@v4
@@ -87,6 +92,13 @@ jobs:
         with:
           name: gharb-diagnostic-debug-apk
           path: android/app/build/outputs/apk/diagnostic/app-diagnostic.apk
+          retention-days: 30
+
+      - name: Upload uniquely installable GHARB boot-fix APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gharb-iso-boot-fix-apk
+          path: android/app/build/outputs/apk/bootfix/app-bootfix.apk
           retention-days: 30
 
       - name: Report artifact scope
