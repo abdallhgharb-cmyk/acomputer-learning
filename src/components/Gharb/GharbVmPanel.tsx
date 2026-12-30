@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import {
   chooseGharbExternalDrive,
+  chooseGharbExternalDiskImage,
+  forgetGharbExternalDiskImage,
   getGharbEngineBundleStatus,
   prepareGharbEngine,
   getGharbWindowsVmStatus,
@@ -61,7 +63,7 @@ export const GharbVmPanel: React.FC = () => {
   const [engineBundleAvailable, setEngineBundleAvailable] = useState(false);
   const [vmStatus, setVmStatus] = useState<{ running: boolean; pid: number; installMode: boolean; vncWebSocketPort: number; logPath: string } | null>(null);
   const [vmLog, setVmLog] = useState<{ available: boolean; content: string; truncated: boolean; sizeBytes: number; modifiedAt: number } | null>(null);
-  const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string; randomAccess: boolean } | null>(null);
+  const [externalDisk, setExternalDisk] = useState<{ name: string; sizeBytes: number; uri: string; randomAccess: boolean; ownedByGharb: boolean } | null>(null);
   const [preferredDiskLocation, setPreferredDiskLocation] = useState<'internal' | 'external'>('internal');
   const [availableBytes, setAvailableBytes] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -107,7 +109,7 @@ export const GharbVmPanel: React.FC = () => {
       setWindowsIso(isoState);
       setEngineBundleAvailable(engineState.bundleAvailable);
       setVmStatus(vmState);
-      setExternalDisk(externalDiskState.selected ? { name: externalDiskState.name, sizeBytes: externalDiskState.sizeBytes, uri: externalDiskState.uri, randomAccess: externalDiskState.randomAccess } : null);
+      setExternalDisk(externalDiskState.selected ? { name: externalDiskState.name, sizeBytes: externalDiskState.sizeBytes, uri: externalDiskState.uri, randomAccess: externalDiskState.randomAccess, ownedByGharb: externalDiskState.ownedByGharb } : null);
       setAvailableBytes(diskState.availableBytes);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر قراءة حالة GHARB.');
@@ -153,6 +155,47 @@ export const GharbVmPanel: React.FC = () => {
   };
 
 
+  const handleChooseExistingExternalDisk = async () => {
+    setBusy('existing-external-disk');
+    setNotice(null);
+    setError(null);
+    try {
+      const result = await chooseGharbExternalDiskImage();
+      if (result.selected && result.disk) {
+        const disk = {
+          name: result.disk.name,
+          sizeBytes: result.disk.sizeBytes,
+          uri: result.disk.uri,
+          randomAccess: result.disk.randomAccess,
+          ownedByGharb: false,
+        };
+        setExternalDisk(disk);
+        setPreferredDiskLocation('external');
+        setNotice(`تم ربط ملف القرص الموجود ${disk.name} مباشرة دون نسخه أو تهيئته.`);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر ربط ملف القرص الموجود.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleForgetExternalDisk = async () => {
+    setBusy('forget-external-disk');
+    setNotice(null);
+    setError(null);
+    try {
+      await forgetGharbExternalDiskImage();
+      setExternalDisk(null);
+      setPreferredDiskLocation('internal');
+      setNotice('تم إلغاء ربط القرص فقط؛ لم يتم حذف ملفه من USB أو SSD.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذّر إلغاء ربط القرص.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleCreateExternalDisk = async (sizeGiB: 32 | 64) => {
     if (!externalDrive?.selected || !externalDrive.writable) {
       setError('اختر USB أو SSD بصلاحية كتابة أولاً.');
@@ -163,7 +206,7 @@ export const GharbVmPanel: React.FC = () => {
     setError(null);
     try {
       const result = await createGharbExternalDiskImage(sizeGiB);
-      setExternalDisk({ name: result.disk.name, sizeBytes: result.disk.sizeBytes, uri: result.disk.uri, randomAccess: result.disk.randomAccess });
+      setExternalDisk({ name: result.disk.name, sizeBytes: result.disk.sizeBytes, uri: result.disk.uri, randomAccess: result.disk.randomAccess, ownedByGharb: true });
       setNotice(`تم إنشاء ملف القرص ${result.disk.name} على وحدة التخزين الخارجية.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر إنشاء ملف القرص على USB.');
@@ -180,6 +223,10 @@ export const GharbVmPanel: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
+      if (!externalDisk.ownedByGharb) {
+        setError('هذا قرص موجود ربطته فقط؛ استخدم إلغاء الربط حتى يبقى الملف محفوظاً.');
+        return;
+      }
       await deleteGharbExternalDiskImage();
       setExternalDisk(null);
       setNotice('تم حذف ملف القرص الخارجي.');
@@ -477,6 +524,19 @@ export const GharbVmPanel: React.FC = () => {
             <p className="text-sm text-slate-500 mt-1">ينشئ ملف قرص RAW بحجم 32 أو 64GB على وحدة USB/SSD المحددة، لا على ذاكرة الهاتف.</p>
           </div>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!nativeAvailable || busy !== null} onClick={() => void handleChooseExistingExternalDisk()}
+            className="px-4 py-3 rounded-xl border border-sky-300 bg-sky-50 text-sky-900 font-bold text-sm disabled:opacity-40">
+            {busy === 'existing-external-disk' ? 'جارٍ اختيار القرص الموجود...' : 'ربط ملف قرص موجود (.img)'}
+          </button>
+          {externalDisk && (
+            <button type="button" disabled={busy !== null} onClick={() => void handleForgetExternalDisk()}
+              className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm disabled:opacity-40">
+              إلغاء الربط دون حذف الملف
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-slate-600 leading-5">إذا كان لديك ملف GHARB-Windows-32GB.img سابقاً، اربط الملف نفسه من USB/SSD. لا تنشئ قرصاً جديداً؛ الربط لا ينسخ الملف ولا يهيئه.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {[32, 64].map((size) => (
             <button key={size} type="button" disabled={!nativeAvailable || !externalDrive?.selected || !externalDrive.writable || busy !== null}
@@ -487,7 +547,7 @@ export const GharbVmPanel: React.FC = () => {
             </button>
           ))}
         </div>
-        {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 flex items-center gap-2"><div className="flex-1 min-w-0">القرص الخارجي: <b dir="ltr" className="break-all">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)} · {externalDisk.randomAccess ? 'قراءة/كتابة عشوائية متاحة' : 'وحدة التخزين لا تدعم الوصول العشوائي'}</div><button type="button" onClick={() => void handleDeleteExternalDisk()} disabled={busy !== null} className="p-2 text-red-700 disabled:opacity-40" aria-label="حذف القرص الخارجي"><Trash2 className="w-4 h-4" /></button></div>}
+        {externalDisk && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 flex items-center gap-2"><div className="flex-1 min-w-0">القرص الخارجي: <b dir="ltr" className="break-all">{externalDisk.name}</b> · {diskSizeLabel(externalDisk.sizeBytes)} · {externalDisk.randomAccess ? 'قراءة/كتابة عشوائية متاحة' : 'وحدة التخزين لا تدعم الوصول العشوائي'} · {externalDisk.ownedByGharb ? 'أنشأه GHARB' : 'ملف موجود تم ربطه دون نسخه'}</div>{externalDisk.ownedByGharb && <button type="button" onClick={() => void handleDeleteExternalDisk()} disabled={busy !== null} className="p-2 text-red-700 disabled:opacity-40" aria-label="حذف القرص الخارجي"><Trash2 className="w-4 h-4" /></button>}</div>}
         <p className="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 leading-5">استخدم وحدة exFAT أو نظام ملفات يدعم الملفات الأكبر من 4GB، واترك مساحة فارغة كافية. سيُستخدم ملف RAW مباشرة كقرص للآلة الافتراضية؛ لا تفصل USB أثناء تشغيل Windows.</p>
       </section>
 
