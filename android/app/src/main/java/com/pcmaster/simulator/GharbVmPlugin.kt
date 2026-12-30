@@ -849,7 +849,7 @@ class GharbVmPlugin : Plugin() {
             val (fdsetDisplay, fdsetWebSocketPort) = allocateVncPorts(fdsetAttemptedPorts)
             fdsetAttemptedPorts.add(fdsetWebSocketPort)
             try {
-                verifyQemuFdSetAccess(root, fdsetDisplay, fdsetWebSocketPort)
+                verifyQemuInheritedDescriptorAccess(root, fdsetDisplay, fdsetWebSocketPort)
                 fdsetReady = true
                 break
             } catch (error: Exception) {
@@ -906,7 +906,7 @@ class GharbVmPlugin : Plugin() {
             )
             probeIsoFd = probeIsoDescriptor.use { it.detachFd() }
             if (probeDiskFd <= 2 || probeIsoFd <= 2 || probeDiskFd == probeIsoFd) {
-                throw IllegalStateException("The fdset probe did not receive distinct read-write and read-only descriptors.")
+                throw IllegalStateException("The inherited-descriptor probe did not receive distinct read-write and read-only descriptors.")
             }
 
             val logDescriptor = android.os.ParcelFileDescriptor.open(
@@ -927,12 +927,10 @@ class GharbVmPlugin : Plugin() {
                 "-vga", "std",
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
-                // Keep the read-write disk and read-only ISO in separate fdsets so QEMU
-                // never has to choose between different access modes in one set.
-                "-add-fd", "fd=$probeDiskFd,set=97,opaque=rdwr:gharb-fdset-disk-smoke",
-                "-add-fd", "fd=$probeIsoFd,set=98,opaque=rdonly:gharb-fdset-cdrom-smoke",
-                "-drive", "file=/dev/fdset/97,if=ide,index=0,format=raw,cache=writeback",
-                "-drive", "file=/dev/fdset/98,if=ide,index=2,media=cdrom,readonly=on",
+                // QEMU inherits these descriptors across exec. Open them through procfs
+                // directly to avoid fdset access-mode matching failures on Android.
+                "-drive", "file=/proc/self/fd/$probeDiskFd,if=ide,index=0,format=raw,cache=writeback",
+                "-drive", "file=/proc/self/fd/$probeIsoFd,if=ide,index=2,media=cdrom,readonly=on",
                 // Keep the guest CPU paused; this test is about opening both
                 // block backends and bringing up the VNC endpoint, not booting media.
                 "-S",
@@ -967,13 +965,13 @@ class GharbVmPlugin : Plugin() {
             if (!processAlive()) {
                 val exitCode = GharbNativeProcess.poll(pid)
                 val output = if (log.isFile) log.readText().takeLast(2400) else ""
-                throw IllegalStateException("QEMU could not open inherited disk/ISO descriptors through fdsets (code $exitCode): $output")
+                throw IllegalStateException("QEMU could not open inherited disk/ISO descriptors through inherited descriptors (code $exitCode): $output")
             }
             try {
                 verifyVncWebSocket(fdsetVncWebSocketPort, processAlive)
             } catch (error: Exception) {
                 val output = if (log.isFile) log.readText().takeLast(2400) else ""
-                throw IllegalStateException("QEMU fdset disk/ISO open test failed: ${error.message}. $output")
+                throw IllegalStateException("QEMU inherited disk/ISO open test failed: ${error.message}. $output")
             }
         } finally {
             if (pid > 0) {
@@ -1204,10 +1202,9 @@ class GharbVmPlugin : Plugin() {
                     "-bios", firmware.absolutePath,
                     "-vga", "std",
                     "-k", "en-us",
-                    // Pass each pre-opened SAF descriptor through its own fdset. This avoids
-                    // mixing O_RDWR and O_RDONLY backends under the same /dev/fdset path.
-                    "-add-fd", "fd=$diskFd,set=1,opaque=rdwr:GHARB-Windows-disk",
-                    "-drive", "file=/dev/fdset/1,if=ide,index=0,format=raw,cache=writeback",
+                    // QEMU inherits the authorized SAF descriptor across exec; procfs
+                    // exposes it without fdset access-mode matching.
+                    "-drive", "file=/proc/self/fd/$diskFd,if=ide,index=0,format=raw,cache=writeback",
                     "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
                     "-display", "vnc=127.0.0.1:$vncDisplay,websocket=$vncWebSocketPort",
                     "-rtc", "base=localtime",
@@ -1221,11 +1218,9 @@ class GharbVmPlugin : Plugin() {
                     "-parallel", "none"
                 )
                 if (installMode) {
-                    // QEMU takes a duplicate of the inherited, already-authorized SAF descriptor.
-                    args.add("-add-fd")
-                    args.add("fd=$isoFd,set=2,opaque=rdonly:Windows-installation-ISO")
+                    // The read-only ISO descriptor is inherited across exec and opened via procfs.
                     args.add("-drive")
-                    args.add("file=/dev/fdset/2,if=ide,index=2,media=cdrom,readonly=on")
+                    args.add("file=/proc/self/fd/$isoFd,if=ide,index=2,media=cdrom,readonly=on")
                 }
 
                 val logDirectory = File(context.filesDir, "gharb/logs")
