@@ -110,7 +110,7 @@ export const GharbInstallWizard: React.FC<Props> = ({
 
       <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
         <div className="font-bold text-slate-900">فحص ملفات التثبيت</div>
-        <div className={isoSelected && isoReadable ? 'text-emerald-700' : 'text-amber-700'}>{isoSelected && isoReadable && isoValidated ? '✓ ملف ISO اجتاز فحص التوقيع البنيوي' : '• اختر Windows ISO واجتز فحص التوقيع أولاً'}</div>
+        <div className={isoSelected && isoReadable ? 'text-emerald-700' : 'text-amber-700'}>{isoSelected && isoReadable && isoValidated ? '✓ ملف ISO يحتوي على كتالوج إقلاع BIOS صالح (El Torito)' : '• اختر Windows ISO واجتز فحص التوقيع أولاً'}</div>
         <div className={diskReady ? 'text-emerald-700' : 'text-amber-700'}>{diskReady ? `✓ القرص ${diskLocationLabel} بسعة 32GB أو أكبر وجاهز للوصول العشوائي` : '• أنشئ قرصًا داخليًا 32GB على الأقل أو اختر قرص USB صالحًا'}</div>
         <div className={engineReady ? 'text-emerald-700' : 'text-amber-700'}>{engineReady ? '✓ محرك المحاكاة متاح' : '• محرك x86-64/TCG لم يجتز اختبار الجاهزية بعد'}</div>
         <div className="text-xs text-slate-500">{engineBundleAvailable ? 'حزمة QEMU موجودة داخل APK؛ لم تُجرّب بعد.' : 'حزمة QEMU الأصلية لم تُضمّن في APK بعد.'}</div>
