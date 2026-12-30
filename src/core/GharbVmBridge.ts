@@ -25,7 +25,7 @@ export interface GharbExternalDriveStatus {
 
 export interface GharbIsoStatus { selected: boolean; name: string; sizeBytes: number; readable: boolean; validated: boolean; }
 
-export interface GharbExternalDisk { uri: string; name: string; sizeBytes: number; format: 'raw'; location: 'external'; randomAccess: boolean; }
+export interface GharbExternalDisk { uri: string; name: string; sizeBytes: number; format: 'raw'; location: 'external'; randomAccess: boolean; ownedByGharb: boolean; }
 
 export interface GharbDiskImage {
   id: string;
@@ -47,7 +47,9 @@ interface GharbVmNativePlugin {
   getExternalDriveStatus(): Promise<GharbExternalDriveStatus>;
   forgetExternalDrive(): Promise<{ forgotten: boolean }>;
   createExternalDiskImage(options: { sizeGiB: 32 | 64 }): Promise<{ disk: GharbExternalDisk; created: boolean }>;
-  getExternalDiskStatus(): Promise<{ selected: boolean; name: string; sizeBytes: number; uri: string; randomAccess: boolean }>;
+  chooseExternalDiskImage(): Promise<{ selected: boolean; disk?: GharbExternalDisk; message?: string }>;
+  getExternalDiskStatus(): Promise<{ selected: boolean; name: string; sizeBytes: number; uri: string; randomAccess: boolean; ownedByGharb: boolean }>;
+  forgetExternalDiskImage(): Promise<{ forgotten: boolean }>;
   deleteExternalDiskImage(): Promise<{ deleted: boolean }>;
   getVmConfig(): Promise<GharbVmConfig>;
   setVmConfig(options: { ramMiB: number; cpuCores: number }): Promise<GharbVmConfig>;
@@ -191,6 +193,16 @@ export async function forgetGharbWindowsIso(): Promise<{ forgotten: boolean }> {
 export async function getGharbExternalDiskStatus(): Promise<{ selected: boolean; name: string; sizeBytes: number; uri: string; randomAccess: boolean }> {
   requireGharbVm();
   return GharbVmNative.getExternalDiskStatus();
+}
+
+export async function chooseGharbExternalDiskImage(): Promise<{ selected: boolean; disk?: GharbExternalDisk; message?: string }> {
+  requireGharbVm();
+  return GharbVmNative.chooseExternalDiskImage();
+}
+
+export async function forgetGharbExternalDiskImage(): Promise<{ forgotten: boolean }> {
+  requireGharbVm();
+  return GharbVmNative.forgetExternalDiskImage();
 }
 
 export async function deleteGharbExternalDiskImage(): Promise<{ deleted: boolean }> {
