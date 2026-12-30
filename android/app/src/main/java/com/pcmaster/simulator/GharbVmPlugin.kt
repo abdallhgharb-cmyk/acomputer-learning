@@ -840,11 +840,34 @@ class GharbVmPlugin : Plugin() {
         }
 
         // Exercise the exact native FD inheritance + QEMU fdset route used for
-        // SAF ISO/disk images before the user attempts to boot Windows.
-        verifyQemuFdSetAccess(root)
+        // SAF ISO/disk images before the user attempts to boot Windows. This is
+        // a separate QEMU process, so it must also retry VNC bind races.
+        val fdsetAttemptedPorts = mutableSetOf<Int>()
+        var fdsetReady = false
+        var lastFdsetPortConflict = ""
+        for (attempt in 0 until 8) {
+            val (fdsetDisplay, fdsetWebSocketPort) = allocateVncPorts(fdsetAttemptedPorts)
+            fdsetAttemptedPorts.add(fdsetWebSocketPort)
+            try {
+                verifyQemuFdSetAccess(root, fdsetDisplay, fdsetWebSocketPort)
+                fdsetReady = true
+                break
+            } catch (error: Exception) {
+                val message = error.message.orEmpty()
+                if (!isVncPortConflict(message)) throw error
+                lastFdsetPortConflict = message.takeLast(1600)
+            }
+        }
+        if (!fdsetReady) {
+            throw IllegalStateException(
+                "تعذّر فحص تمرير القرص وملف ISO بعد 8 محاولات بمنافذ VNC مختلفة. " +
+                    "آخر تعارض: ${lastFdsetPortConflict.ifBlank { "لم يتمكن QEMU من حجز منافذ VNC." }}"
+            )
+        }
         return version.lineSequence().firstOrNull().orEmpty()
     }
-    private fun verifyQemuFdSetAccess(root: File) {
+
+    private fun verifyQemuFdSetAccess(root: File, fdsetVncDisplay: Int, fdsetVncWebSocketPort: Int) {
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmwareDirectory = File(root, "share/qemu")
         val firmware = File(firmwareDirectory, "bios-256k.bin")
@@ -857,7 +880,6 @@ class GharbVmPlugin : Plugin() {
         val probeDisk = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-disk.img")
         val probeIso = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-cdrom.iso")
         val log = File(root, "qemu-fdset-smoke.log")
-        val (fdsetVncDisplay, fdsetVncWebSocketPort) = allocateVncPorts()
         var probeDiskFd = -1
         var probeIsoFd = -1
         var logFd = -1
