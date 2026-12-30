@@ -43,6 +43,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
   const keyboardInputRef = useRef<HTMLInputElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const dimensionsRef = useRef({ width: 0, height: 0 });
+  const firstFrameReceivedRef = useRef(false);
   const pointerMaskRef = useRef(0);
   const [status, setStatus] = useState('بانتظار تشغيل الآلة الافتراضية');
   const [connected, setConnected] = useState(false);
@@ -56,6 +57,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
   useEffect(() => {
     if (!running) {
       setConnected(false);
+      firstFrameReceivedRef.current = false;
       setStatus('الآلة الافتراضية متوقفة');
       return;
     }
@@ -69,6 +71,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
       if (disposed) return;
       let handshake = 0;
       let buffer = new Uint8Array(0);
+      firstFrameReceivedRef.current = false;
       let disconnectReason = '';
       const socket = new WebSocket(`ws://127.0.0.1:${port}`);
       socket.binaryType = 'arraybuffer';
@@ -146,7 +149,7 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
       setScreenSize(`${width} × ${height}`);
       retryDelay = 750;
       setConnected(true);
-      setStatus('متصل بشاشة GHARB');
+      setStatus('اتصال RFB جاهز؛ بانتظار أول صورة من شاشة Windows...');
       setPixelFormatAndEncodings();
       requestFrame(0);
     };
@@ -258,6 +261,10 @@ export const GharbVncConsole: React.FC<Props> = ({ running, port = 5700, onDisco
                 }
                 context.putImageData(new ImageData(rgba, rect.width, rect.height), rect.x, rect.y);
               }
+            }
+            if (rectangles.length > 0 && !firstFrameReceivedRef.current) {
+              firstFrameReceivedRef.current = true;
+              setStatus('وصل أول إطار من شاشة Windows إلى GHARB.');
             }
             requestFrame(1);
           } else if (messageType === 1) {
