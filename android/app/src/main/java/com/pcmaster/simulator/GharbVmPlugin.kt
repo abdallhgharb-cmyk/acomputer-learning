@@ -592,86 +592,91 @@ class GharbVmPlugin : Plugin() {
     private fun validateWindowsIso(uri: Uri): Long {
         val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
             ?: throw IllegalStateException("Android could not open the selected ISO.")
-        descriptor.use { pfd ->
-            val fd = pfd.fileDescriptor
-            val reportedSize = pfd.statSize
-            val isoSize = if (reportedSize > 0L) reportedSize else android.system.Os.fstat(fd).st_size
-            val sectorSize = 2048L
-            if (isoSize < 64L * 1024L) {
-                throw IllegalArgumentException("The ISO file is incomplete or too small.")
-            }
-
-            var primaryDescriptorFound = false
-            var bootCatalogLba = -1L
-            val descriptorLimit = minOf(64L, isoSize / sectorSize)
-            for (sector in 16L until descriptorLimit) {
-                val volumeDescriptor = readIsoBytesAt(fd, sector * sectorSize, sectorSize.toInt())
-                if (String(volumeDescriptor, 1, 5, Charsets.US_ASCII) != "CD001" ||
-                    isoByte(volumeDescriptor, 6) != 1
-                ) {
-                    if (sector == 16L) {
-                        throw IllegalArgumentException("The selected file does not contain a valid ISO9660 volume descriptor.")
-                    }
-                    break
-                }
-
-                when (isoByte(volumeDescriptor, 0)) {
-                    1 -> primaryDescriptorFound = true
-                    0 -> {
-                        val systemId = String(volumeDescriptor, 7, 32, Charsets.US_ASCII).trimEnd('\u0000', ' ')
-                        if (systemId.startsWith("EL TORITO SPECIFICATION")) {
-                            bootCatalogLba = isoLe32(volumeDescriptor, 71)
-                        }
-                    }
-                    255 -> break
-                }
-            }
-
-            if (!primaryDescriptorFound) {
-                throw IllegalArgumentException("The ISO has no ISO9660 primary volume descriptor.")
-            }
-            if (bootCatalogLba <= 0L || bootCatalogLba >= isoSize / sectorSize) {
-                throw IllegalArgumentException("The ISO has no readable El Torito boot catalog; it may be a data-only image.")
-            }
-
-            val catalogOffset = bootCatalogLba * sectorSize
-            val catalog = readIsoBytesAt(fd, catalogOffset, sectorSize.toInt())
-            if (isoByte(catalog, 0) != 1 ||
-                isoByte(catalog, 30) != 0x55 ||
-                isoByte(catalog, 31) != 0xaa
-            ) {
-                throw IllegalArgumentException("The ISO El Torito boot catalog validation entry is invalid.")
-            }
-
-            var checksum = 0L
-            for (index in 0 until 32 step 2) {
-                checksum = (checksum + isoLe16(catalog, index)) and 0xffffL
-            }
-            if (checksum != 0L) {
-                throw IllegalArgumentException("The ISO El Torito boot catalog checksum is invalid.")
-            }
-            if (isoByte(catalog, 1) != 0) {
-                throw IllegalArgumentException("The ISO boot catalog does not advertise an x86 BIOS boot platform.")
-            }
-
-            val defaultEntryOffset = 32
-            if (isoByte(catalog, defaultEntryOffset) != 0x88) {
-                throw IllegalArgumentException("The ISO has no bootable default El Torito BIOS entry.")
-            }
-            val loadSectorCount = maxOf(1, isoLe16(catalog, defaultEntryOffset + 6))
-            val bootImageLba = isoLe32(catalog, defaultEntryOffset + 8)
-            val bootImageOffset = bootImageLba * sectorSize
-            val minimumBootImageBytes = maxOf(512L, loadSectorCount.toLong() * 512L)
-            if (bootImageLba <= 0L || bootImageOffset > isoSize ||
-                minimumBootImageBytes > isoSize - bootImageOffset
-            ) {
-                throw IllegalArgumentException("The ISO El Torito boot image points outside the file.")
-            }
-
-            // Read real boot-image bytes now, while Android still owns the SAF descriptor.
-            readIsoBytesAt(fd, bootImageOffset, 512)
-            return isoSize
+        return descriptor.use { pfd ->
+            validateWindowsIsoFileDescriptor(pfd.fileDescriptor, pfd.statSize)
         }
+    }
+
+    private fun validateWindowsIsoFileDescriptor(
+        fd: java.io.FileDescriptor,
+        reportedSize: Long
+    ): Long {
+        val isoSize = if (reportedSize > 0L) reportedSize else android.system.Os.fstat(fd).st_size
+        val sectorSize = 2048L
+        if (isoSize < 64L * 1024L) {
+            throw IllegalArgumentException("The ISO file is incomplete or too small.")
+        }
+
+        var primaryDescriptorFound = false
+        var bootCatalogLba = -1L
+        val descriptorLimit = minOf(64L, isoSize / sectorSize)
+        for (sector in 16L until descriptorLimit) {
+            val volumeDescriptor = readIsoBytesAt(fd, sector * sectorSize, sectorSize.toInt())
+            if (String(volumeDescriptor, 1, 5, Charsets.US_ASCII) != "CD001" ||
+                isoByte(volumeDescriptor, 6) != 1
+            ) {
+                if (sector == 16L) {
+                    throw IllegalArgumentException("The selected file does not contain a valid ISO9660 volume descriptor.")
+                }
+                break
+            }
+
+            when (isoByte(volumeDescriptor, 0)) {
+                1 -> primaryDescriptorFound = true
+                0 -> {
+                    val systemId = String(volumeDescriptor, 7, 32, Charsets.US_ASCII).trimEnd('\u0000', ' ')
+                    if (systemId.startsWith("EL TORITO SPECIFICATION")) {
+                        bootCatalogLba = isoLe32(volumeDescriptor, 71)
+                    }
+                }
+                255 -> break
+            }
+        }
+
+        if (!primaryDescriptorFound) {
+            throw IllegalArgumentException("The ISO has no ISO9660 primary volume descriptor.")
+        }
+        if (bootCatalogLba <= 0L || bootCatalogLba >= isoSize / sectorSize) {
+            throw IllegalArgumentException("The ISO has no readable El Torito boot catalog; it may be a data-only image.")
+        }
+
+        val catalogOffset = bootCatalogLba * sectorSize
+        val catalog = readIsoBytesAt(fd, catalogOffset, sectorSize.toInt())
+        if (isoByte(catalog, 0) != 1 ||
+            isoByte(catalog, 30) != 0x55 ||
+            isoByte(catalog, 31) != 0xaa
+        ) {
+            throw IllegalArgumentException("The ISO El Torito boot catalog validation entry is invalid.")
+        }
+
+        var checksum = 0L
+        for (index in 0 until 32 step 2) {
+            checksum = (checksum + isoLe16(catalog, index)) and 0xffffL
+        }
+        if (checksum != 0L) {
+            throw IllegalArgumentException("The ISO El Torito boot catalog checksum is invalid.")
+        }
+        if (isoByte(catalog, 1) != 0) {
+            throw IllegalArgumentException("The ISO boot catalog does not advertise an x86 BIOS boot platform.")
+        }
+
+        val defaultEntryOffset = 32
+        if (isoByte(catalog, defaultEntryOffset) != 0x88) {
+            throw IllegalArgumentException("The ISO has no bootable default El Torito BIOS entry.")
+        }
+        val loadSectorCount = maxOf(1, isoLe16(catalog, defaultEntryOffset + 6))
+        val bootImageLba = isoLe32(catalog, defaultEntryOffset + 8)
+        val bootImageOffset = bootImageLba * sectorSize
+        val minimumBootImageBytes = maxOf(512L, loadSectorCount.toLong() * 512L)
+        if (bootImageLba <= 0L || bootImageOffset > isoSize ||
+            minimumBootImageBytes > isoSize - bootImageOffset
+        ) {
+            throw IllegalArgumentException("The ISO El Torito boot image points outside the file.")
+        }
+
+        // Read real boot-image bytes now, while Android still owns the SAF descriptor.
+        readIsoBytesAt(fd, bootImageOffset, 512)
+        return isoSize
     }
 
     @PluginMethod
@@ -1393,10 +1398,12 @@ class GharbVmPlugin : Plugin() {
                     val isoRaw = storage.getString("windows_iso_uri", null)
                         ?: throw IllegalStateException("اختر ملف Windows ISO أولاً.")
                     val isoUri = Uri.parse(isoRaw)
-                    validateWindowsIso(isoUri)
                     val isoPfd = context.contentResolver.openFileDescriptor(isoUri, "r")
                         ?: throw IllegalStateException("تعذّرت قراءة ملف Windows ISO.")
                     isoFd = isoPfd.use { descriptor ->
+                        // Validate the exact SAF descriptor that will be inherited by QEMU,
+                        // not a separate descriptor opened earlier for the same document URI.
+                        validateWindowsIsoFileDescriptor(descriptor.fileDescriptor, descriptor.statSize)
                         // QEMU inherits this already-open SAF descriptor. Keep its
                         // shared file offset at byte zero so the ISO is read from its volume start.
                         android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
