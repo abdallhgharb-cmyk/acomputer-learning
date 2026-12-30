@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -776,7 +777,7 @@ class GharbVmPlugin : Plugin() {
             "-cpu", "qemu64",
             "-m", "256",
             "-smp", "1",
-            "-display", "vnc=127.0.0.1:0,websocket=5700",
+            "-display", "vnc=127.0.0.1:$vncDisplay,websocket=$vncWebSocketPort",
             // Do not use -nodefaults or -S here: this test must execute the BIOS
             // with a real VGA device, not merely keep a headless process alive.
             "-vga", "std",
@@ -1005,6 +1006,33 @@ class GharbVmPlugin : Plugin() {
     private fun vmProcessPreferences() =
         context.getSharedPreferences("gharb_vm_process", Context.MODE_PRIVATE)
 
+    /**
+     * Pick a free local VNC display and WebSocket port pair. A previous crashed
+     * QEMU process may have left the default ports occupied, so never assume 5900/5700.
+     */
+    private fun allocateVncPorts(): Pair<Int, Int> {
+        for (webSocketPort in 5700..5799) {
+            val displayPort = webSocketPort + 200
+            val webSocketFree = try {
+                ServerSocket().use { socket ->
+                    socket.reuseAddress = false
+                    socket.bind(InetSocketAddress("127.0.0.1", webSocketPort))
+                    true
+                }
+            } catch (_: Exception) { false }
+            if (!webSocketFree) continue
+            val displayFree = try {
+                ServerSocket().use { socket ->
+                    socket.reuseAddress = false
+                    socket.bind(InetSocketAddress("127.0.0.1", displayPort))
+                    true
+                }
+            } catch (_: Exception) { false }
+            if (displayFree) return Pair(displayPort - 5900, webSocketPort)
+        }
+        throw IllegalStateException("كل منافذ VNC المحلية من 5700 إلى 5799 مشغولة؛ أوقف جلسة QEMU القديمة ثم أعد المحاولة.")
+    }
+
     @PluginMethod
     fun startWindowsVm(call: PluginCall) {
         val installMode = call.getBoolean("installMode") ?: true
@@ -1105,6 +1133,7 @@ class GharbVmPlugin : Plugin() {
                 }
 
                 val config = vmConfigJson()
+                val (vncDisplay, vncWebSocketPort) = allocateVncPorts()
                 val args = mutableListOf(
                     "-name", "GHARB Windows 10",
                     "-machine", "pc,accel=tcg",
@@ -1186,7 +1215,7 @@ class GharbVmPlugin : Plugin() {
                 }
 
                 try {
-                    verifyVncWebSocket(5700) { GharbNativeProcess.poll(pid) == -1 }
+                    verifyVncWebSocket(vncWebSocketPort) { GharbNativeProcess.poll(pid) == -1 }
                 } catch (error: Exception) {
                     GharbNativeProcess.stop(pid)
                     val log = if (logFile.isFile) logFile.readText().takeLast(3000) else ""
@@ -1203,7 +1232,8 @@ class GharbVmPlugin : Plugin() {
                 vmProcessPreferences().edit()
                     .putInt("pid", pid)
                     .putBoolean("install_mode", installMode)
-                    .putLong("started_at", System.currentTimeMillis())
+                     .putLong("started_at", System.currentTimeMillis())
+                    .putInt("vnc_websocket_port", vncWebSocketPort)
                     .putString("log_path", logFile.absolutePath)
                     .apply()
 
@@ -1211,7 +1241,7 @@ class GharbVmPlugin : Plugin() {
                     put("running", true)
                     put("pid", pid)
                     put("installMode", installMode)
-                    put("vncWebSocketPort", 5700)
+                    put("vncWebSocketPort", vncWebSocketPort)
                     put("logPath", logFile.absolutePath)
                 })
             } catch (error: Exception) {
@@ -1230,14 +1260,14 @@ class GharbVmPlugin : Plugin() {
         val pid = prefs.getInt("pid", -1)
         val running = try { pid > 0 && GharbNativeProcess.poll(pid) == -1 } catch (_: Exception) { false }
         if (!running && pid > 0) {
-            prefs.edit().remove("pid").apply()
+            prefs.edit().remove("pid").remove("vnc_websocket_port").apply()
             context.stopService(Intent(context, GharbVmForegroundService::class.java))
         }
         call.resolve(JSObject().apply {
             put("running", running)
             put("pid", if (running) pid else -1)
             put("installMode", prefs.getBoolean("install_mode", true))
-            put("vncWebSocketPort", 5700)
+            put("vncWebSocketPort", if (running) prefs.getInt("vnc_websocket_port", 5700) else 5700)
             put("logPath", prefs.getString("log_path", "") ?: "")
         })
     }
