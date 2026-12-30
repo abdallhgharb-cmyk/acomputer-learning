@@ -190,7 +190,7 @@ export async function forgetGharbWindowsIso(): Promise<{ forgotten: boolean }> {
   return GharbVmNative.forgetWindowsIso();
 }
 
-export async function getGharbExternalDiskStatus(): Promise<{ selected: boolean; name: string; sizeBytes: number; uri: string; randomAccess: boolean }> {
+export async function getGharbExternalDiskStatus(): Promise<{ selected: boolean; name: string; sizeBytes: number; uri: string; randomAccess: boolean; ownedByGharb: boolean }> {
   requireGharbVm();
   return GharbVmNative.getExternalDiskStatus();
 }
