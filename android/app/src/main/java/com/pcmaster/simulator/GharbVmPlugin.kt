@@ -1150,7 +1150,7 @@ class GharbVmPlugin : Plugin() {
                     "-add-fd", "fd=$diskFd,set=1,opaque=rdwr:GHARB-Windows-disk",
                     "-drive", "file=/dev/fdset/1,if=ide,index=0,format=raw,cache=writeback",
                     "-boot", if (installMode) "order=d,menu=on" else "order=c,menu=on",
-                    "-display", "vnc=127.0.0.1:0,websocket=5700",
+                    "-display", "vnc=127.0.0.1:$vncDisplay,websocket=$vncWebSocketPort",
                     "-rtc", "base=localtime",
                     "-usb",
                     "-device", "usb-tablet",
