@@ -286,15 +286,21 @@ class GharbVmPlugin : Plugin() {
     }
 
 
-    private fun externalDiskJson(uri: Uri, displayName: String, sizeBytes: Long, randomAccess: Boolean): JSObject =
-        JSObject().apply {
-            put("uri", uri.toString())
-            put("name", displayName)
-            put("sizeBytes", sizeBytes)
-            put("format", "raw")
-            put("location", "external")
-            put("randomAccess", randomAccess)
-        }
+    private fun externalDiskJson(
+        uri: Uri,
+        displayName: String,
+        sizeBytes: Long,
+        randomAccess: Boolean,
+        ownedByGharb: Boolean = false
+    ): JSObject = JSObject().apply {
+        put("uri", uri.toString())
+        put("name", displayName)
+        put("sizeBytes", sizeBytes)
+        put("format", "raw")
+        put("location", "external")
+        put("randomAccess", randomAccess)
+        put("ownedByGharb", ownedByGharb)
+    }
 
     private fun queryDocumentName(uri: Uri): String {
         return context.contentResolver.query(
@@ -321,6 +327,11 @@ class GharbVmPlugin : Plugin() {
         }
         if (treeUri == null || permission?.isWritePermission != true) {
             call.reject("Select a writable USB / SSD folder first.")
+            return
+        }
+
+        if (!prefs.getString("external_disk_uri", null).isNullOrBlank()) {
+            call.reject("يوجد قرص خارجي مرتبط بالفعل. ألغِ ربطه أولاً دون حذفه قبل إنشاء قرص جديد.")
             return
         }
 
@@ -357,9 +368,10 @@ class GharbVmPlugin : Plugin() {
                 .putString("external_disk_uri", resultUri.toString())
                 .putString("external_disk_name", resultName)
                 .putLong("external_disk_size", sizeGiB.toLong() * 1024L * 1024L * 1024L)
+                .putBoolean("external_disk_owned", true)
                 .apply()
             call.resolve(JSObject().apply {
-                put("disk", externalDiskJson(resultUri, resultName, sizeGiB.toLong() * 1024L * 1024L * 1024L, true))
+                put("disk", externalDiskJson(resultUri, resultName, sizeGiB.toLong() * 1024L * 1024L * 1024L, true, true))
                 put("created", true)
             })
         } catch (error: Exception) {
@@ -369,6 +381,107 @@ class GharbVmPlugin : Plugin() {
     }
 
 
+
+    @PluginMethod
+    fun chooseExternalDiskImage(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                "application/octet-stream",
+                "application/x-raw-disk-image"
+            ))
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(call, intent, "onExternalDiskPicked")
+    }
+
+    @ActivityCallback
+    private fun onExternalDiskPicked(call: PluginCall?, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            call?.resolve(JSObject().apply { put("selected", false) })
+            return
+        }
+
+        val name = queryDocumentName(uri)
+        if (!name.lowercase().endsWith(".img")) {
+            call?.reject("اختر ملف قرص RAW موجوداً بامتداد .img.")
+            return
+        }
+
+        val grantedFlags = (result.data?.flags ?: 0) and
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if ((grantedFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0 ||
+            (grantedFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) {
+            call?.reject("لم يمنح Android صلاحية القراءة والكتابة للقرص المحدد. اختر الملف من منتقي المستندات.")
+            return
+        }
+
+        val minimumDiskBytes = 32L * 1024L * 1024L * 1024L
+        try {
+            val actualSize = context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
+                val length = android.system.Os.lseek(
+                    descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
+                )
+                android.system.Os.lseek(
+                    descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
+                )
+                length
+            } ?: throw IllegalStateException("Android could not open the selected image for reading and writing.")
+
+            if (actualSize < minimumDiskBytes) {
+                throw IllegalArgumentException("The selected disk image is smaller than 32 GiB.")
+            }
+
+            context.contentResolver.takePersistableUriPermission(uri, grantedFlags)
+            externalDrivePreferences().edit()
+                .putString("external_disk_uri", uri.toString())
+                .putString("external_disk_name", name)
+                .putLong("external_disk_size", actualSize)
+                .putBoolean("external_disk_owned", false)
+                .apply()
+
+            call?.resolve(JSObject().apply {
+                put("selected", true)
+                put("disk", externalDiskJson(uri, name, actualSize, true, false))
+                put("message", "تم ربط ملف القرص الموجود دون نسخه أو تهيئته.")
+            })
+        } catch (error: Exception) {
+            call?.reject("تعذّر ربط ملف القرص الموجود: ${error.message}")
+        }
+    }
+
+    @PluginMethod
+    fun forgetExternalDiskImage(call: PluginCall) {
+        val prefs = externalDrivePreferences()
+        val raw = prefs.getString("external_disk_uri", null)
+        try {
+            raw?.let { Uri.parse(it) }?.let { uri ->
+                val permission = context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri }
+                if (permission != null) {
+                    var flags = 0
+                    if (permission.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    if (permission.isWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    if (flags != 0) context.contentResolver.releasePersistableUriPermission(uri, flags)
+                }
+            }
+        } catch (_: Exception) {
+            // Clear the registration even if Android already revoked the permission.
+        }
+        prefs.edit()
+            .remove("external_disk_uri")
+            .remove("external_disk_name")
+            .remove("external_disk_size")
+            .remove("external_disk_owned")
+            .apply()
+        call.resolve(JSObject().apply { put("forgotten", true) })
+    }
+
     @PluginMethod
     fun getExternalDiskStatus(call: PluginCall) {
         val prefs = externalDrivePreferences()
@@ -376,13 +489,18 @@ class GharbVmPlugin : Plugin() {
         val uri = try { raw?.let { Uri.parse(it) } } catch (_: Exception) { null }
         val name = prefs.getString("external_disk_name", "") ?: ""
         val size = prefs.getLong("external_disk_size", -1L)
+        val ownedByGharb = prefs.getBoolean("external_disk_owned", false)
+        val permission = uri?.let { selected ->
+            context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == selected }
+        }
         val exists = try {
             uri != null && context.contentResolver.query(
                 uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null
             )?.use { it.moveToFirst() } == true
         } catch (_: Exception) { false }
         val randomAccess = try {
-            if (!exists || uri == null || size <= 0L) false else {
+            if (!exists || uri == null || size < 32L * 1024L * 1024L * 1024L ||
+                permission?.isReadPermission != true || permission.isWritePermission != true) false else {
                 context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
                     val actualLength = android.system.Os.lseek(
                         descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_END
@@ -400,12 +518,17 @@ class GharbVmPlugin : Plugin() {
             put("sizeBytes", size)
             put("uri", if (exists) uri.toString() else "")
             put("randomAccess", randomAccess)
+            put("ownedByGharb", ownedByGharb)
         })
     }
 
     @PluginMethod
     fun deleteExternalDiskImage(call: PluginCall) {
         val prefs = externalDrivePreferences()
+        if (!prefs.getBoolean("external_disk_owned", false)) {
+            call.reject("هذا ملف قرص موجود ربطته من وحدة التخزين؛ لن يحذفه GHARB. ألغِ ربطه فقط إذا أردت.")
+            return
+        }
         val raw = prefs.getString("external_disk_uri", null)
         val uri = try { raw?.let { Uri.parse(it) } } catch (_: Exception) { null }
         if (uri == null) {
@@ -417,7 +540,7 @@ class GharbVmPlugin : Plugin() {
                 call.reject("The USB provider could not delete the disk file.")
                 return
             }
-            prefs.edit().remove("external_disk_uri").remove("external_disk_name").remove("external_disk_size").apply()
+            prefs.edit().remove("external_disk_uri").remove("external_disk_name").remove("external_disk_size").remove("external_disk_owned").apply()
             call.resolve(JSObject().apply { put("deleted", true) })
         } catch (error: Exception) {
             call.reject("Could not delete the external disk: ${error.message}")
@@ -1094,10 +1217,12 @@ class GharbVmPlugin : Plugin() {
     @PluginMethod
     fun startWindowsVm(call: PluginCall) {
         val installMode = call.getBoolean("installMode") ?: true
-        Thread {
+        bridge.saveCall(call)
+        val worker = Thread({
             var diskFd = -1
             var isoFd = -1
             var logFd = -1
+            var launchedPid = -1
             try {
                 if (!isQemuEngineReady()) {
                     throw IllegalStateException("جهّز محرك QEMU واختبره أولاً.")
@@ -1172,7 +1297,7 @@ class GharbVmPlugin : Plugin() {
                     val isoPfd = context.contentResolver.openFileDescriptor(isoUri, "r")
                         ?: throw IllegalStateException("تعذّرت قراءة ملف Windows ISO.")
                     isoFd = isoPfd.use { descriptor ->
-                        // QEMU's fdset duplicates this already-open SAF descriptor. Keep its
+                        // QEMU inherits this already-open SAF descriptor. Keep its
                         // shared file offset at byte zero so the ISO is read from its volume start.
                         android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
                         descriptor.detachFd()
@@ -1250,7 +1375,7 @@ class GharbVmPlugin : Plugin() {
                     throw IllegalStateException("Android 64-bit system linker is unavailable.")
                 }
                 // Run QEMU through linker64 to satisfy Android's app-data execution policy.
-                val pid = GharbNativeProcess.start(
+                launchedPid = GharbNativeProcess.start(
                     linker.absolutePath,
                     arrayOf(executable.absolutePath) + args.toTypedArray(),
                     environment,
@@ -1258,21 +1383,23 @@ class GharbVmPlugin : Plugin() {
                     inheritedFds,
                     logFd
                 )
-                if (pid <= 0) {
-                    throw IllegalStateException("تعذّر تشغيل QEMU (native error $pid).")
+                if (launchedPid <= 0) {
+                    throw IllegalStateException("تعذّر تشغيل QEMU (native error $launchedPid).")
                 }
 
                 Thread.sleep(900)
-                val immediateExit = GharbNativeProcess.poll(pid)
+                val immediateExit = GharbNativeProcess.poll(launchedPid)
                 if (immediateExit != -1) {
+                    launchedPid = -1
                     val log = if (logFile.isFile) logFile.readText().takeLast(3000) else ""
                     throw IllegalStateException("توقف QEMU أثناء الإقلاع الأولي (code $immediateExit): $log")
                 }
 
                 try {
-                    verifyVncWebSocket(vncWebSocketPort) { GharbNativeProcess.poll(pid) == -1 }
+                    verifyVncWebSocket(vncWebSocketPort) { GharbNativeProcess.poll(launchedPid) == -1 }
                 } catch (error: Exception) {
-                    GharbNativeProcess.stop(pid)
+                    GharbNativeProcess.stop(launchedPid)
+                    launchedPid = -1
                     val log = if (logFile.isFile) logFile.readText().takeLast(3000) else ""
                     throw IllegalStateException("بدأت عملية QEMU لكن شاشة VNC/RFB لم تصبح جاهزة: ${error.message}. $log")
                 }
@@ -1285,28 +1412,42 @@ class GharbVmPlugin : Plugin() {
                 }
 
                 vmProcessPreferences().edit()
-                    .putInt("pid", pid)
+                    .putInt("pid", launchedPid)
                     .putBoolean("install_mode", installMode)
-                     .putLong("started_at", System.currentTimeMillis())
+                    .putLong("started_at", System.currentTimeMillis())
                     .putInt("vnc_websocket_port", vncWebSocketPort)
                     .putString("log_path", logFile.absolutePath)
                     .apply()
 
+                val confirmedPid = launchedPid
+                launchedPid = -1 // Saved session now owns the live process.
                 call.resolve(JSObject().apply {
                     put("running", true)
-                    put("pid", pid)
+                    put("pid", confirmedPid)
                     put("installMode", installMode)
                     put("vncWebSocketPort", vncWebSocketPort)
                     put("logPath", logFile.absolutePath)
                 })
             } catch (error: Exception) {
+                if (launchedPid > 0) {
+                    try { GharbNativeProcess.stop(launchedPid) } catch (_: Exception) {}
+                    vmProcessPreferences().edit().remove("pid").remove("vnc_websocket_port").apply()
+                    context.stopService(Intent(context, GharbVmForegroundService::class.java))
+                }
                 call.reject("تعذّر تشغيل الكمبيوتر الافتراضي: ${error.message}")
             } finally {
                 try { if (diskFd >= 0) android.os.ParcelFileDescriptor.adoptFd(diskFd).close() } catch (_: Exception) {}
                 try { if (isoFd >= 0) android.os.ParcelFileDescriptor.adoptFd(isoFd).close() } catch (_: Exception) {}
                 try { if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close() } catch (_: Exception) {}
+                bridge.releaseCall(call)
             }
-        }.start()
+        }, "gharb-windows-vm-start")
+        try {
+            worker.start()
+        } catch (error: Throwable) {
+            bridge.releaseCall(call)
+            call.reject("تعذّر بدء مهمة تشغيل الكمبيوتر الافتراضي: ${error.message}")
+        }
     }
 
     @PluginMethod
