@@ -867,7 +867,7 @@ class GharbVmPlugin : Plugin() {
         return version.lineSequence().firstOrNull().orEmpty()
     }
 
-    private fun verifyQemuFdSetAccess(root: File, fdsetVncDisplay: Int, fdsetVncWebSocketPort: Int) {
+    private fun verifyQemuInheritedDescriptorAccess(root: File, fdsetVncDisplay: Int, fdsetVncWebSocketPort: Int) {
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmwareDirectory = File(root, "share/qemu")
         val firmware = File(firmwareDirectory, "bios-256k.bin")
