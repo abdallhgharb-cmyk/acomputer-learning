@@ -763,6 +763,7 @@ class GharbVmPlugin : Plugin() {
         val firmware = File(firmwareDirectory, "bios-256k.bin")
         val vgaFirmware = File(firmwareDirectory, "vgabios-stdvga.bin")
         val log = File(root, "qemu-tcg-smoke.log")
+        val (vncDisplay, vncWebSocketPort) = allocateVncPorts()
         val linker = File("/system/bin/linker64")
         if (!linker.canExecute()) {
             throw IllegalStateException("Android 64-bit system linker is unavailable.")
@@ -788,7 +789,6 @@ class GharbVmPlugin : Plugin() {
             "-monitor", "none",
             "-serial", "none",
             "-parallel", "none",
-            "-vnc", "127.0.0.1:0,websocket=5700"
         ).directory(root).redirectErrorStream(true).redirectOutput(log)
         val environment = builder.environment()
         environment["LD_LIBRARY_PATH"] = File(root, "lib").absolutePath
@@ -802,7 +802,7 @@ class GharbVmPlugin : Plugin() {
             throw IllegalStateException("QEMU could not boot the x86 PC using TCG/VGA: ${output.take(1200)}")
         }
         try {
-            verifyVncWebSocket(5700) { smoke.isAlive }
+            verifyVncWebSocket(vncWebSocketPort) { smoke.isAlive }
         } catch (error: Exception) {
             smoke.destroyForcibly()
             smoke.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -832,6 +832,7 @@ class GharbVmPlugin : Plugin() {
         val probeDisk = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-disk.img")
         val probeIso = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-cdrom.iso")
         val log = File(root, "qemu-fdset-smoke.log")
+        val (fdsetVncDisplay, fdsetVncWebSocketPort) = allocateVncPorts()
         var probeDiskFd = -1
         var probeIsoFd = -1
         var logFd = -1
@@ -875,7 +876,7 @@ class GharbVmPlugin : Plugin() {
                 "-cpu", "qemu64",
                 "-m", "128",
                 "-smp", "1",
-                "-display", "vnc=127.0.0.1:0,websocket=5701",
+                "-display", "vnc=127.0.0.1:$fdsetVncDisplay,websocket=$fdsetVncWebSocketPort",
                 "-vga", "std",
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
@@ -922,7 +923,7 @@ class GharbVmPlugin : Plugin() {
                 throw IllegalStateException("QEMU could not open inherited disk/ISO descriptors through fdsets (code $exitCode): $output")
             }
             try {
-                verifyVncWebSocket(5701, processAlive)
+                verifyVncWebSocket(fdsetVncWebSocketPort, processAlive)
             } catch (error: Exception) {
                 val output = if (log.isFile) log.readText().takeLast(2400) else ""
                 throw IllegalStateException("QEMU fdset disk/ISO open test failed: ${error.message}. $output")
