@@ -1197,7 +1197,7 @@ class GharbVmPlugin : Plugin() {
             )
         }
 
-        // Verify an actual El Torito CD boot through the same native inherited-FD
+        // Verify an actual El Torito CD boot through the same local-file -cdrom
         // path used by Windows installation. The previous probe used -S, which
         // paused the CPU and never made SeaBIOS read sector 17 from the CD-ROM.
         verifyQemuLocalCdromBoot(root)
@@ -1205,11 +1205,8 @@ class GharbVmPlugin : Plugin() {
     }
 
     /**
-     * Builds a tiny, standards-shaped El Torito ISO whose boot image writes a
-     * marker to isa-debug-exit. A successful exit proves that QEMU + SeaBIOS
-     * can boot a regular local ISO through the same -cdrom path used by the
-     * selected Windows installer. The writable probe disk remains inherited
-     * separately, matching the production disk access path.
+     * Writes a small, standards-shaped El Torito ISO whose boot image exits
+     * through isa-debug-exit with marker 33 when BIOS successfully boots it.
      */
     private fun writeElToritoProbeIso(file: File) {
         val sectorSize = 2048
@@ -1302,6 +1299,11 @@ class GharbVmPlugin : Plugin() {
         }
     }
 
+    /**
+     * Boots the synthetic ISO through the exact local-file -cdrom option used
+     * by Windows installation. The writable probe disk remains inherited,
+     * matching the production hard-disk access path.
+     */
     private fun verifyQemuLocalCdromBoot(root: File) {
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmwareDirectory = File(root, "share/qemu")
@@ -1423,10 +1425,10 @@ class GharbVmPlugin : Plugin() {
 
     /**
      * Creates a 1.44 MiB diagnostic floppy. Its real-mode boot sector uses
-     * SeaBIOS INT 13h extensions to read LBA 17 from the ACTUAL selected ISO
-     * through the inherited SAF descriptor, verify the El Torito descriptor,
-     * then read the boot catalog and first boot-image sector. It reports a
-     * distinct isa-debug-exit code for each failed stage.
+     * SeaBIOS INT 13h extensions to read LBA 17 from the actual selected ISO
+     * staged as a regular local file and attached with -cdrom. It verifies the
+     * El Torito descriptor, then reads the boot catalog and first boot-image
+     * sector, reporting a distinct isa-debug-exit code for each failed stage.
      */
     private fun createCdromReadProbeFloppy(file: File) {
         val code = intArrayOf(
