@@ -1067,47 +1067,123 @@ class GharbVmPlugin : Plugin() {
             )
         }
 
-        // Exercise the exact native FD inheritance + QEMU fdset route used for
-        // SAF ISO/disk images before the user attempts to boot Windows. This is
-        // a separate QEMU process, so it must also retry VNC bind races.
-        val fdsetAttemptedPorts = mutableSetOf<Int>()
-        var fdsetReady = false
-        var lastFdsetPortConflict = ""
-        for (attempt in 0 until 8) {
-            val (fdsetDisplay, fdsetWebSocketPort) = allocateVncPorts(fdsetAttemptedPorts)
-            fdsetAttemptedPorts.add(fdsetWebSocketPort)
-            try {
-                verifyQemuInheritedDescriptorAccess(root, fdsetDisplay, fdsetWebSocketPort)
-                fdsetReady = true
-                break
-            } catch (error: Exception) {
-                val message = error.message.orEmpty()
-                if (!isVncPortConflict(message)) throw error
-                lastFdsetPortConflict = message.takeLast(1600)
-            }
-        }
-        if (!fdsetReady) {
-            throw IllegalStateException(
-                "تعذّر فحص تمرير القرص وملف ISO بعد 8 محاولات بمنافذ VNC مختلفة. " +
-                    "آخر تعارض: ${lastFdsetPortConflict.ifBlank { "لم يتمكن QEMU من حجز منافذ VNC." }}"
-            )
-        }
+        // Verify an actual El Torito CD boot through the same native inherited-FD
+        // path used by Windows installation. The previous probe used -S, which
+        // paused the CPU and never made SeaBIOS read sector 17 from the CD-ROM.
+        verifyQemuInheritedDescriptorAccess(root)
         return version.lineSequence().firstOrNull().orEmpty()
     }
 
-    private fun verifyQemuInheritedDescriptorAccess(root: File, fdsetVncDisplay: Int, fdsetVncWebSocketPort: Int) {
+    /**
+     * Builds a tiny, standards-shaped El Torito ISO whose boot image writes a
+     * marker to isa-debug-exit. A successful exit proves that QEMU + SeaBIOS
+     * read the boot record descriptor (LBA 17), boot catalog and boot image
+     * through the inherited /proc/self/fd CD-ROM path.
+     */
+    private fun writeElToritoProbeIso(file: File) {
+        val sectorSize = 2048
+        val imageSectors = 21
+
+        fun putLe16(bytes: ByteArray, offset: Int, value: Int) {
+            bytes[offset] = (value and 0xff).toByte()
+            bytes[offset + 1] = ((value ushr 8) and 0xff).toByte()
+        }
+        fun putLe32(bytes: ByteArray, offset: Int, value: Int) {
+            for (index in 0 until 4) {
+                bytes[offset + index] = ((value ushr (index * 8)) and 0xff).toByte()
+            }
+        }
+        fun putBe16(bytes: ByteArray, offset: Int, value: Int) {
+            bytes[offset] = ((value ushr 8) and 0xff).toByte()
+            bytes[offset + 1] = (value and 0xff).toByte()
+        }
+        fun putBe32(bytes: ByteArray, offset: Int, value: Int) {
+            for (index in 0 until 4) {
+                bytes[offset + index] = ((value ushr ((3 - index) * 8)) and 0xff).toByte()
+            }
+        }
+
+        RandomAccessFile(file, "rw").use { output ->
+            output.setLength(imageSectors.toLong() * sectorSize)
+            fun writeSector(lba: Int, bytes: ByteArray) {
+                require(bytes.size == sectorSize)
+                output.seek(lba.toLong() * sectorSize)
+                output.write(bytes)
+            }
+
+            val primaryVolume = ByteArray(sectorSize)
+            primaryVolume[0] = 1
+            "CD001".toByteArray(Charsets.US_ASCII).copyInto(primaryVolume, 1)
+            primaryVolume[6] = 1
+            putLe32(primaryVolume, 80, imageSectors)
+            putBe32(primaryVolume, 84, imageSectors)
+            putLe16(primaryVolume, 128, sectorSize)
+            putBe16(primaryVolume, 130, sectorSize)
+            writeSector(16, primaryVolume)
+
+            val bootRecord = ByteArray(sectorSize)
+            bootRecord[0] = 0
+            "CD001".toByteArray(Charsets.US_ASCII).copyInto(bootRecord, 1)
+            bootRecord[6] = 1
+            "EL TORITO SPECIFICATION".toByteArray(Charsets.US_ASCII)
+                .copyInto(bootRecord, 7)
+            putLe32(bootRecord, 71, 19)
+            writeSector(17, bootRecord)
+
+            val terminator = ByteArray(sectorSize)
+            terminator[0] = 0xff.toByte()
+            "CD001".toByteArray(Charsets.US_ASCII).copyInto(terminator, 1)
+            terminator[6] = 1
+            writeSector(18, terminator)
+
+            val catalog = ByteArray(sectorSize)
+            catalog[0] = 1
+            catalog[1] = 0
+            "GHARB QEMU CDROM PROBE".toByteArray(Charsets.US_ASCII)
+                .copyInto(catalog, 4)
+            catalog[30] = 0x55
+            catalog[31] = 0xaa.toByte()
+            var checksum = 0
+            for (offset in 0 until 32 step 2) {
+                val word = (catalog[offset].toInt() and 0xff) or
+                    ((catalog[offset + 1].toInt() and 0xff) shl 8)
+                checksum = (checksum + word) and 0xffff
+            }
+            putLe16(catalog, 28, (-checksum) and 0xffff)
+
+            catalog[32] = 0x88.toByte()
+            catalog[33] = 0
+            putLe16(catalog, 34, 0x07c0)
+            putLe16(catalog, 38, 1)
+            putLe32(catalog, 40, 20)
+            writeSector(19, catalog)
+
+            val bootImage = ByteArray(sectorSize)
+            // 16-bit real-mode code: OUT 0x10 to isa-debug-exit (port 0xF4).
+            byteArrayOf(
+                0xba.toByte(), 0xf4.toByte(), 0x00,
+                0xb0.toByte(), 0x10, 0xee.toByte(), 0xf4.toByte()
+            ).copyInto(bootImage, 0)
+            bootImage[510] = 0x55
+            bootImage[511] = 0xaa.toByte()
+            writeSector(20, bootImage)
+            output.fd.sync()
+        }
+    }
+
+    private fun verifyQemuInheritedDescriptorAccess(root: File) {
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmwareDirectory = File(root, "share/qemu")
         val firmware = File(firmwareDirectory, "bios-256k.bin")
         val linker = File("/system/bin/linker64")
         if (!linker.canExecute()) {
-            throw IllegalStateException("Android 64-bit system linker is unavailable for the fdset test.")
+            throw IllegalStateException("Android 64-bit system linker is unavailable for the CD-ROM boot test.")
         }
 
         val probeSuffix = System.currentTimeMillis()
-        val probeDisk = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-disk.img")
-        val probeIso = File(context.cacheDir, "gharb-fdset-smoke-$probeSuffix-cdrom.iso")
-        val log = File(root, "qemu-fdset-smoke.log")
+        val probeDisk = File(context.cacheDir, "gharb-cdrom-probe-$probeSuffix-disk.img")
+        val probeIso = File(context.cacheDir, "gharb-cdrom-probe-$probeSuffix.iso")
+        val log = File(root, "qemu-inherited-cdrom-boot-smoke.log")
         var probeDiskFd = -1
         var probeIsoFd = -1
         var logFd = -1
@@ -1117,12 +1193,8 @@ class GharbVmPlugin : Plugin() {
                 image.setLength(4L * 1024L * 1024L)
                 image.fd.sync()
             }
-            RandomAccessFile(probeIso, "rw").use { image ->
-                image.setLength(4L * 1024L * 1024L)
-                image.seek(32768L)
-                image.write(byteArrayOf(1) + "CD001".toByteArray(Charsets.US_ASCII) + byteArrayOf(1))
-                image.fd.sync()
-            }
+            writeElToritoProbeIso(probeIso)
+
             val probeDiskDescriptor = android.os.ParcelFileDescriptor.open(
                 probeDisk,
                 android.os.ParcelFileDescriptor.MODE_READ_WRITE
@@ -1134,7 +1206,7 @@ class GharbVmPlugin : Plugin() {
             )
             probeIsoFd = probeIsoDescriptor.use { it.detachFd() }
             if (probeDiskFd <= 2 || probeIsoFd <= 2 || probeDiskFd == probeIsoFd) {
-                throw IllegalStateException("The inherited-descriptor probe did not receive distinct read-write and read-only descriptors.")
+                throw IllegalStateException("The inherited-descriptor probe did not receive distinct disk and ISO descriptors.")
             }
 
             val logDescriptor = android.os.ParcelFileDescriptor.open(
@@ -1151,20 +1223,19 @@ class GharbVmPlugin : Plugin() {
                 "-cpu", "qemu64",
                 "-m", "128",
                 "-smp", "1",
-                "-display", "vnc=127.0.0.1:$fdsetVncDisplay,websocket=$fdsetVncWebSocketPort",
                 "-vga", "std",
+                "-k", "en-us",
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
-                // QEMU inherits these descriptors across exec. Open them through procfs
-                // directly to avoid fdset access-mode matching failures on Android.
                 "-drive", "file=/proc/self/fd/$probeDiskFd,if=ide,index=0,format=raw,cache=writeback",
-                "-drive", "file=/proc/self/fd/$probeIsoFd,if=ide,index=2,media=cdrom,readonly=on",
-                // Keep the guest CPU paused; this test is about opening both
-                // block backends and bringing up the VNC endpoint, not booting media.
-                "-S",
+                "-drive", "file=/proc/self/fd/$probeIsoFd,format=raw,if=ide,index=2,media=cdrom,readonly=on",
+                "-boot", "order=d",
+                "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+                "-display", "none",
                 "-monitor", "none",
                 "-serial", "none",
-                "-parallel", "none"
+                "-parallel", "none",
+                "-no-reboot"
             )
             val environment = arrayOf(
                 "LD_LIBRARY_PATH=${File(root, "lib").absolutePath}",
@@ -1185,24 +1256,33 @@ class GharbVmPlugin : Plugin() {
                 logFd
             )
             if (pid <= 0) {
-                throw IllegalStateException("Native fdset probe could not start QEMU (error $pid).")
+                throw IllegalStateException("Native El Torito CD-ROM probe could not start QEMU (error $pid).")
             }
 
-            val processAlive = { GharbNativeProcess.poll(pid) == -1 }
-            Thread.sleep(200)
-            if (!processAlive()) {
-                val exitCode = GharbNativeProcess.poll(pid)
-                val output = if (log.isFile) log.readText().takeLast(2400) else ""
-                throw IllegalStateException("QEMU could not open inherited disk/ISO descriptors through inherited descriptors (code $exitCode): $output")
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8)
+            var exitCode = -1
+            while (System.nanoTime() < deadline) {
+                val state = GharbNativeProcess.poll(pid)
+                if (state != -1) {
+                    exitCode = state
+                    break
+                }
+                Thread.sleep(50)
             }
-            try {
-                verifyVncWebSocket(fdsetVncWebSocketPort, processAlive)
-            } catch (error: Exception) {
+            if (exitCode == -1) {
+                throw IllegalStateException(
+                    "QEMU did not reach the El Torito boot-image marker within 8 seconds; " +
+                        "the BIOS/CD-ROM read path may be failing."
+                )
+            }
+            if (exitCode != 33) {
                 val output = if (log.isFile) log.readText().takeLast(2400) else ""
-                throw IllegalStateException("QEMU inherited disk/ISO open test failed: ${error.message}. $output")
+                throw IllegalStateException(
+                    "QEMU CD-ROM boot probe exited with code $exitCode instead of marker 33. $output"
+                )
             }
         } finally {
-            if (pid > 0) {
+            if (pid > 0 && GharbNativeProcess.poll(pid) == -1) {
                 try { GharbNativeProcess.stop(pid) } catch (_: Exception) {}
             }
             try {
