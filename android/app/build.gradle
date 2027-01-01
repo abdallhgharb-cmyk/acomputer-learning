@@ -74,6 +74,17 @@ android {
             resValue "string", "title_activity_main", "GHARB ISO Probe"
             matchingFallbacks = ['debug']
         }
+        cdpathfix {
+            // Package: com.pcmaster.simulator.gharbcdpathfix.
+            // Isolated build that stages the existing ISO into app-private storage
+            // and reads it by a normal path, without replacing prior GHARB installs.
+            initWith debug
+            applicationIdSuffix ".gharbcdpathfix"
+            versionNameSuffix "-gharbcdpathfix"
+            resValue "string", "app_name", "GHARB CD Path Fix"
+            resValue "string", "title_activity_main", "GHARB CD Path Fix"
+            matchingFallbacks = ['debug']
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release
