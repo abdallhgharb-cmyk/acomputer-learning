@@ -73,7 +73,7 @@ class GharbVmPlugin : Plugin() {
             put("kvmWritable", kvmDevice.canWrite())
             put("availableBytes", base.usableSpace)
             put("totalBytes", base.totalSpace)
-            // True only after the bundled ARM64 QEMU runtime passed its native --version smoke test.
+            // True only after QEMU version, PC/TCG/VGA, inherited-fd and El Torito CD boot smoke tests pass.
             put("engineReady", isQemuEngineReady())
         })
     }
@@ -1336,7 +1336,7 @@ class GharbVmPlugin : Plugin() {
                 call.resolve(JSObject().apply {
                     put("ready", true)
                     put("version", version)
-                    put("message", "تم تجهيز محرك QEMU واختبار تشغيله داخل GHARB.")
+                    put("message", "نجح اختبار QEMU وBIOS وإقلاع CD-ROM التجريبي عبر واصفات الملفات الموروثة.")
                 })
             } catch (error: Throwable) {
                 try {
