@@ -64,13 +64,13 @@ android {
             matchingFallbacks = ['debug']
         }
         bootfix {
-            // Unique package ID: this boot-media fix can be installed without replacing
-            // an older GHARB touch or diagnostic build and without touching its app data.
+            // This ISO-probe package has a fresh ID so it installs beside every older
+            // GHARB build. Never uninstall or replace an existing app to run this test.
             initWith debug
-            applicationIdSuffix ".gharbbootfix"
-            versionNameSuffix "-gharbbootfix"
-            resValue "string", "app_name", "GHARB Boot Fix"
-            resValue "string", "title_activity_main", "GHARB Boot Fix"
+            applicationIdSuffix ".gharbbootprobe"
+            versionNameSuffix "-gharbbootprobe"
+            resValue "string", "app_name", "GHARB ISO Probe"
+            resValue "string", "title_activity_main", "GHARB ISO Probe"
             matchingFallbacks = ['debug']
         }
         release {
