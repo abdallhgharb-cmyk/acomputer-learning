@@ -22,6 +22,7 @@ import {
   getGharbWindowsVmStatus,
   getGharbWindowsVmLog,
   startGharbWindowsVm,
+  testGharbWindowsIso,
   stopGharbWindowsVm,
   createGharbExternalDiskImage,
   getGharbExternalDiskStatus,
@@ -71,6 +72,7 @@ export const GharbVmPanel: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [engineFeedback, setEngineFeedback] = useState<{ kind: 'loading' | 'success' | 'error'; message: string } | null>(null);
+  const [isoTestFeedback, setIsoTestFeedback] = useState<{ kind: 'loading' | 'success' | 'error'; message: string } | null>(null);
   const minimumVmDiskBytes = 32 * 1024 ** 3;
   const internalDisk = disks.find(disk => disk.sizeBytes >= minimumVmDiskBytes) ?? null;
   const usableExternalDisk = externalDisk?.randomAccess && externalDisk.sizeBytes >= minimumVmDiskBytes ? externalDisk : null;
@@ -347,6 +349,7 @@ export const GharbVmPanel: React.FC = () => {
   };
 
   const handleChooseWindowsIso = async () => {
+    setIsoTestFeedback(null);
     setBusy('windows-iso');
     setNotice(null);
     setError(null);
@@ -363,7 +366,41 @@ export const GharbVmPanel: React.FC = () => {
     }
   };
 
+  const handleTestWindowsIso = async () => {
+    if (!windowsIso?.selected || !windowsIso.readable || !windowsIso.validated) {
+      setIsoTestFeedback({ kind: 'error', message: 'اختر ملف ISO واجتز فحصه البنيوي أولاً.' });
+      return;
+    }
+    if (host?.engineReady !== true) {
+      setIsoTestFeedback({ kind: 'error', message: 'جهّز محرك QEMU واجتز اختبار الجاهزية أولاً.' });
+      return;
+    }
+    if (vmStatus?.running) {
+      setIsoTestFeedback({ kind: 'error', message: 'أوقف جلسة QEMU الحالية قبل اختبار ISO.' });
+      return;
+    }
+
+    setBusy('test-iso');
+    setNotice(null);
+    setError(null);
+    setIsoTestFeedback({
+      kind: 'loading',
+      message: 'يجري الاختبار عبر BIOS: قراءة قطاع 17 وكتالوج El Torito وصورة الإقلاع. لن يبدأ Windows ولن يُفتح أي قرص افتراضي.',
+    });
+    try {
+      const result = await testGharbWindowsIso();
+      setIsoTestFeedback({ kind: 'success', message: result.message });
+      setNotice('اجتاز ملف Windows ISO اختبار القراءة بواسطة BIOS دون تشغيل Windows أو توصيل قرص افتراضي.');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'فشل اختبار قراءة Windows ISO بواسطة BIOS.';
+      setIsoTestFeedback({ kind: 'error', message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleForgetWindowsIso = async () => {
+    setIsoTestFeedback(null);
     setBusy('forget-iso');
     try {
       await forgetGharbWindowsIso();
@@ -572,6 +609,28 @@ export const GharbVmPanel: React.FC = () => {
           </button>
           {windowsIso?.selected && <button type="button" disabled={busy !== null} onClick={() => void handleForgetWindowsIso()} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 text-sm disabled:opacity-40">إلغاء ISO</button>}
         </div>
+        {windowsIso?.selected && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={!nativeAvailable || host?.engineReady !== true || vmStatus?.running === true || busy !== null || !windowsIso.readable || !windowsIso.validated}
+              onClick={() => void handleTestWindowsIso()}
+              className="w-full rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-bold text-sky-900 disabled:opacity-40"
+            >
+              {busy === 'test-iso' ? 'جارٍ فحص قطاعات ISO عبر BIOS...' : 'اختبار ISO الحقيقي بواسطة BIOS (دون تشغيل Windows)'}
+            </button>
+            <p className="text-xs text-slate-600 leading-5">هذا فحص مستقل: لا يحتاج إلى اختيار قرص Windows، ولا يكتب على أي قرص، ولا يبدأ التثبيت. يفحص قراءة القطاعات من ملف ISO المحدد عبر QEMU وBIOS.</p>
+            {isoTestFeedback && (
+              <div role={isoTestFeedback.kind === 'error' ? 'alert' : 'status'} aria-live="polite" className={isoTestFeedback.kind === 'error'
+                ? 'rounded-xl border border-red-200 bg-red-50 p-3 text-sm leading-6 text-red-800'
+                : isoTestFeedback.kind === 'success'
+                  ? 'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800'
+                  : 'rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm leading-6 text-sky-800'}>
+                {isoTestFeedback.message}
+              </div>
+            )}
+          </div>
+        )}
         <p className="text-xs text-slate-500 leading-5">يُعاد فحص ملف ISO عند فتح GHARB وعند بدء التثبيت. لا تفصل مكان حفظ ISO أثناء التشغيل.</p>
       </section>
 
