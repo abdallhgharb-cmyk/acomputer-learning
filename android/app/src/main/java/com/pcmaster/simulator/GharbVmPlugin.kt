@@ -1200,15 +1200,16 @@ class GharbVmPlugin : Plugin() {
         // Verify an actual El Torito CD boot through the same native inherited-FD
         // path used by Windows installation. The previous probe used -S, which
         // paused the CPU and never made SeaBIOS read sector 17 from the CD-ROM.
-        verifyQemuInheritedDescriptorAccess(root)
+        verifyQemuLocalCdromBoot(root)
         return version.lineSequence().firstOrNull().orEmpty()
     }
 
     /**
      * Builds a tiny, standards-shaped El Torito ISO whose boot image writes a
      * marker to isa-debug-exit. A successful exit proves that QEMU + SeaBIOS
-     * read the boot record descriptor (LBA 17), boot catalog and boot image
-     * through the inherited /proc/self/fd CD-ROM path.
+     * can boot a regular local ISO through the same -cdrom path used by the
+     * selected Windows installer. The writable probe disk remains inherited
+     * separately, matching the production disk access path.
      */
     private fun writeElToritoProbeIso(file: File) {
         val sectorSize = 2048
@@ -1301,7 +1302,7 @@ class GharbVmPlugin : Plugin() {
         }
     }
 
-    private fun verifyQemuInheritedDescriptorAccess(root: File) {
+    private fun verifyQemuLocalCdromBoot(root: File) {
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmwareDirectory = File(root, "share/qemu")
         val firmware = File(firmwareDirectory, "bios-256k.bin")
@@ -1313,9 +1314,8 @@ class GharbVmPlugin : Plugin() {
         val probeSuffix = System.currentTimeMillis()
         val probeDisk = File(context.cacheDir, "gharb-cdrom-probe-$probeSuffix-disk.img")
         val probeIso = File(context.cacheDir, "gharb-cdrom-probe-$probeSuffix.iso")
-        val log = File(root, "qemu-inherited-cdrom-boot-smoke.log")
+        val log = File(root, "qemu-local-cdrom-boot-smoke.log")
         var probeDiskFd = -1
-        var probeIsoFd = -1
         var logFd = -1
         var pid = -1
         try {
@@ -1330,13 +1330,8 @@ class GharbVmPlugin : Plugin() {
                 android.os.ParcelFileDescriptor.MODE_READ_WRITE
             )
             probeDiskFd = probeDiskDescriptor.use { it.detachFd() }
-            val probeIsoDescriptor = android.os.ParcelFileDescriptor.open(
-                probeIso,
-                android.os.ParcelFileDescriptor.MODE_READ_ONLY
-            )
-            probeIsoFd = probeIsoDescriptor.use { it.detachFd() }
-            if (probeDiskFd <= 2 || probeIsoFd <= 2 || probeDiskFd == probeIsoFd) {
-                throw IllegalStateException("The inherited-descriptor probe did not receive distinct disk and ISO descriptors.")
+            if (probeDiskFd <= 2) {
+                throw IllegalStateException("The local-CD-ROM probe did not receive a valid disk descriptor.")
             }
 
             val logDescriptor = android.os.ParcelFileDescriptor.open(
@@ -1358,7 +1353,7 @@ class GharbVmPlugin : Plugin() {
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
                 "-drive", "file=/proc/self/fd/$probeDiskFd,if=ide,index=0,format=raw,cache=writeback",
-                "-drive", "file=/proc/self/fd/$probeIsoFd,format=raw,if=ide,index=2,media=cdrom,readonly=on",
+                "-cdrom", probeIso.absolutePath,
                 "-boot", "order=d",
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                 "-display", "none",
@@ -1382,7 +1377,7 @@ class GharbVmPlugin : Plugin() {
                 arguments,
                 environment,
                 root.absolutePath,
-                intArrayOf(probeDiskFd, probeIsoFd),
+                intArrayOf(probeDiskFd),
                 logFd
             )
             if (pid <= 0) {
@@ -1417,9 +1412,6 @@ class GharbVmPlugin : Plugin() {
             }
             try {
                 if (probeDiskFd >= 0) android.os.ParcelFileDescriptor.adoptFd(probeDiskFd).close()
-            } catch (_: Exception) {}
-            try {
-                if (probeIsoFd >= 0) android.os.ParcelFileDescriptor.adoptFd(probeIsoFd).close()
             } catch (_: Exception) {}
             try {
                 if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close()
