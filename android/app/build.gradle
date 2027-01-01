@@ -64,6 +64,7 @@ android {
             matchingFallbacks = ['debug']
         }
         bootfix {
+            // Package: com.pcmaster.simulator.gharbbootprobe.
             // This ISO-probe package has a fresh ID so it installs beside every older
             // GHARB build. Never uninstall or replace an existing app to run this test.
             initWith debug
