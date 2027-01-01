@@ -1525,7 +1525,7 @@ class GharbVmPlugin : Plugin() {
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
                 "-drive", "file=/proc/self/fd/$floppyFd,if=floppy,index=0,format=raw,readonly=on",
-                "-drive", "file=${isoFile.absolutePath},format=raw,if=ide,index=2,media=cdrom,readonly=on",
+                "-cdrom", isoFile.absolutePath,
                 "-boot", "order=a,strict=on",
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                 "-display", "none",
@@ -1861,12 +1861,12 @@ class GharbVmPlugin : Plugin() {
                     "-parallel", "none"
                 )
                 if (installMode) {
-                    // Attach the staged private ISO as an ordinary read-only IDE CD-ROM file.
-                    args.add("-drive")
-                    // Force raw format explicitly; the app-private path is stable and seekable.
+                    // Use QEMU's canonical CD-ROM option, which creates the standard
+                    // IDE optical device rather than a manually described generic drive.
                     val isoFile = stagedIsoFile
                         ?: throw IllegalStateException("نسخة ISO المحلية غير جاهزة.")
-                    args.add("id=gharb_windows_iso,file=${isoFile.absolutePath},format=raw,if=ide,index=2,media=cdrom,readonly=on")
+                    args.add("-cdrom")
+                    args.add(isoFile.absolutePath)
                 }
 
                 val logDirectory = File(context.filesDir, "gharb/logs")
