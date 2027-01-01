@@ -79,8 +79,8 @@ android {
             // Isolated build that stages the existing ISO into app-private storage
             // and reads it by a normal path, without replacing prior GHARB installs.
             initWith debug
-            applicationIdSuffix ".gharbcdpathfix"
-            versionNameSuffix "-gharbcdpathfix"
+            applicationIdSuffix ".gharbcdpathfix2"
+            versionNameSuffix "-gharbcdpathfix2"
             resValue "string", "app_name", "GHARB CD Path Fix"
             resValue "string", "title_activity_main", "GHARB CD Path Fix"
             matchingFallbacks = ['debug']
