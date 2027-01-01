@@ -1500,10 +1500,17 @@ class GharbVmPlugin : Plugin() {
             )
             floppyFd = floppyDescriptor.use { it.detachFd() }
 
+            logFile.writeText(buildString {
+                appendLine("GHARB local-file ISO BIOS probe")
+                appendLine("ISO path: ${isoFile.absolutePath}")
+                appendLine("ISO size: ${isoFile.length()} bytes")
+                appendLine("QEMU CD-ROM: IDE secondary master (index=2), raw, read-only")
+                appendLine("----- QEMU stderr/stdout follows -----")
+            })
             val logDescriptor = android.os.ParcelFileDescriptor.open(
                 logFile,
                 android.os.ParcelFileDescriptor.MODE_CREATE or
-                    android.os.ParcelFileDescriptor.MODE_TRUNCATE or
+                    android.os.ParcelFileDescriptor.MODE_APPEND or
                     android.os.ParcelFileDescriptor.MODE_WRITE_ONLY
             )
             logFd = logDescriptor.use { it.detachFd() }
@@ -1817,10 +1824,8 @@ class GharbVmPlugin : Plugin() {
                     throw IllegalStateException("ملفات محرك QEMU أو BIOS غير مكتملة.")
                 }
 
-                // Use the exact selected ISO descriptor to verify that SeaBIOS can
-                // read its boot record, catalog and first boot-image sector before
-                // the real Windows VM is started. The Windows disk is not attached
-                // to this diagnostic QEMU process.
+                // Verify the staged local ISO file using BIOS before the real VM starts.
+                // This probe has no Windows disk attached and cannot alter its contents.
                 if (installMode) {
                     verifySelectedWindowsIsoWithBios(
                         runtime,
@@ -1856,10 +1861,9 @@ class GharbVmPlugin : Plugin() {
                     "-parallel", "none"
                 )
                 if (installMode) {
-                    // The read-only ISO descriptor is inherited across exec and opened via procfs.
+                    // Attach the staged private ISO as an ordinary read-only IDE CD-ROM file.
                     args.add("-drive")
-                    // Force raw format: /proc/self/fd has no .iso suffix, so do not
-                    // leave QEMU to guess the image format from a descriptor path.
+                    // Force raw format explicitly; the app-private path is stable and seekable.
                     val isoFile = stagedIsoFile
                         ?: throw IllegalStateException("نسخة ISO المحلية غير جاهزة.")
                     args.add("id=gharb_windows_iso,file=${isoFile.absolutePath},format=raw,if=ide,index=2,media=cdrom,readonly=on")
