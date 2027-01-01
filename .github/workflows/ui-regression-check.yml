@@ -50,7 +50,7 @@ jobs:
           name: gharb-qemu-runtime
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 52854208276
+          run-id: 53161839715
           path: android/app/src/main/assets
 
       - name: Verify bundled QEMU runtime
@@ -66,7 +66,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleDiagnostic assembleBootfix
+          ./gradlew assembleDebug assembleDiagnostic assembleBootfix assembleCdpathfix
 
       - name: Verify APK package and signature
         run: |
@@ -74,11 +74,14 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           DIAGNOSTIC_APK="android/app/build/outputs/apk/diagnostic/app-diagnostic.apk"
           BOOTFIX_APK="android/app/build/outputs/apk/bootfix/app-bootfix.apk"
+          CDPATHFIX_APK="android/app/build/outputs/apk/cdpathfix/app-cdpathfix.apk"
           test -s "$APK"
           test -s "$DIAGNOSTIC_APK"
           test -s "$BOOTFIX_APK"
+          test -s "$CDPATHFIX_APK"
           keytool -printcert -jarfile "$APK" | tee build-apk-signature.txt
           keytool -printcert -jarfile "$BOOTFIX_APK" | tee build-bootfix-apk-signature.txt
+          keytool -printcert -jarfile "$CDPATHFIX_APK" | tee build-cdpathfix-apk-signature.txt
 
       - name: Upload GHARB touchscreen debug APK
         uses: actions/upload-artifact@v4
@@ -101,8 +104,16 @@ jobs:
           path: android/app/build/outputs/apk/bootfix/app-bootfix.apk
           retention-days: 30
 
+      - name: Upload isolated GHARB CD path fix APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gharb-cd-path-fix-apk
+          path: android/app/build/outputs/apk/cdpathfix/app-cdpathfix.apk
+          retention-days: 30
+
       - name: Report artifact scope
         run: |
-          echo "Compilation passed. This check validates the Android code and package build only."
-          echo "The ISO probe APK uses its own package ID and does not replace older GHARB installations."
-          echo "It does not install on a physical phone or validate QEMU on Redmi 14C."
+          echo "Compilation passed. This check validates Android code and packages only."
+          echo "The CD path fix APK uses a unique package ID and does not replace older GHARB installations."
+          echo "It stages the already-selected ISO locally and avoids QEMU reopening the SAF ISO descriptor."
+          echo "No physical phone or Windows installation boot test is performed by CI."
