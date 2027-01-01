@@ -94,14 +94,15 @@ jobs:
           path: android/app/build/outputs/apk/diagnostic/app-diagnostic.apk
           retention-days: 30
 
-      - name: Upload uniquely installable GHARB boot-fix APK
+      - name: Upload isolated GHARB ISO probe APK
         uses: actions/upload-artifact@v4
         with:
-          name: gharb-iso-boot-fix-apk
+          name: gharb-iso-probe-apk
           path: android/app/build/outputs/apk/bootfix/app-bootfix.apk
           retention-days: 30
 
       - name: Report artifact scope
         run: |
           echo "Compilation passed. This check validates the Android code and package build only."
+          echo "The ISO probe APK uses its own package ID and does not replace older GHARB installations."
           echo "It does not install on a physical phone or validate QEMU on Redmi 14C."
