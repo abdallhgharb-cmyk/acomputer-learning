@@ -679,6 +679,135 @@ class GharbVmPlugin : Plugin() {
         return isoSize
     }
 
+    /**
+     * SAF descriptors can be valid for Android reads while their /proc/self/fd
+     * reopen path is not a reliable backing filename for QEMU's block layer.
+     * Stage the already-selected ISO into app-private storage so BIOS and QEMU
+     * read the exact same ordinary seekable file. This never touches a Windows disk.
+     */
+    private fun stagedWindowsIsoDirectory(): File =
+        File(context.filesDir, "gharb/iso-cache")
+
+    private fun clearStagedWindowsIso() {
+        val directory = stagedWindowsIsoDirectory()
+        if (directory.exists()) directory.deleteRecursively()
+        externalDrivePreferences().edit()
+            .remove("staged_iso_uri")
+            .remove("staged_iso_size")
+            .remove("staged_iso_sha256")
+            .apply()
+    }
+
+    private fun stageSelectedWindowsIsoForQemu(): File {
+        val prefs = externalDrivePreferences()
+        val rawUri = prefs.getString("windows_iso_uri", null)
+            ?: throw IllegalStateException("اختر ملف Windows ISO أولاً.")
+        val isoUri = Uri.parse(rawUri)
+        val isoSize = prefs.getLong("windows_iso_size", -1L)
+        if (isoSize < 64L * 1024L) {
+            throw IllegalStateException("حجم ملف ISO المحفوظ غير صالح؛ أعد اختياره من مكانه الحالي.")
+        }
+        val permission = context.contentResolver.persistedUriPermissions
+            .firstOrNull { it.uri == isoUri }
+        if (permission?.isReadPermission != true) {
+            throw IllegalStateException("صلاحية قراءة ملف ISO غير متاحة؛ أعد اختياره من مكانه الحالي.")
+        }
+
+        val directory = stagedWindowsIsoDirectory()
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IllegalStateException("تعذّر إنشاء مجلد ISO المحلي داخل مساحة GHARB.")
+        }
+        val destination = File(directory, "windows-install.iso")
+        val cachedForUri = prefs.getString("staged_iso_uri", null) == rawUri
+        val cachedForSize = prefs.getLong("staged_iso_size", -1L) == isoSize
+        if (destination.isFile && destination.length() == isoSize && cachedForUri && cachedForSize) {
+            try {
+                RandomAccessFile(destination, "r").use { cached ->
+                    validateWindowsIsoFileDescriptor(cached.fd, cached.length())
+                }
+                return destination
+            } catch (_: Exception) {
+                if (!destination.delete()) {
+                    throw IllegalStateException("ملف ISO المحلي السابق غير صالح وتعذّر استبداله.")
+                }
+            }
+        }
+
+        if (destination.exists() && !destination.delete()) {
+            throw IllegalStateException("تعذّر استبدال نسخة ISO المحلية القديمة.")
+        }
+        val temporary = File(directory, "windows-install.iso.partial")
+        if (temporary.exists() && !temporary.delete()) {
+            throw IllegalStateException("تعذّر حذف نسخة ISO المؤقتة غير المكتملة.")
+        }
+
+        val reserveBytes = 512L * 1024L * 1024L
+        val requiredBytes = isoSize + reserveBytes
+        val availableBytes = context.filesDir.usableSpace
+        if (availableBytes < requiredBytes) {
+            throw IllegalStateException(
+                "لا توجد مساحة كافية لإنشاء نسخة ISO محلية آمنة. المطلوب ${requiredBytes} بايت " +
+                    "(حجم ISO مع احتياطي 512MB)، والمتاح ${availableBytes} بايت. " +
+                    "لم يبدأ QEMU ولم يتم تعديل قرص Windows."
+            )
+        }
+
+        var copiedBytes = 0L
+        val digest = MessageDigest.getInstance("SHA-256")
+        try {
+            val source = context.contentResolver.openInputStream(isoUri)
+                ?: throw IllegalStateException("Android لم يستطع فتح ملف ISO المصدر للقراءة.")
+            source.use { input ->
+                java.io.FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        if (copiedBytes > isoSize - count.toLong()) {
+                            throw IllegalStateException("ملف ISO المصدر أكبر من الحجم المسجل؛ أوقفنا النسخ لحماية التخزين.")
+                        }
+                        output.write(buffer, 0, count)
+                        digest.update(buffer, 0, count)
+                        copiedBytes += count.toLong()
+                    }
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
+            if (copiedBytes != isoSize || temporary.length() != isoSize) {
+                throw IllegalStateException(
+                    "اكتمل نسخ ${copiedBytes} من ${isoSize} بايت فقط؛ لم نعتمد النسخة الناقصة."
+                )
+            }
+
+            // Validate the staged file descriptor, not the original SAF descriptor.
+            RandomAccessFile(temporary, "r").use { staged ->
+                validateWindowsIsoFileDescriptor(staged.fd, staged.length())
+            }
+            if (!temporary.renameTo(destination)) {
+                throw IllegalStateException("تعذّر اعتماد نسخة ISO المحلية بعد اكتمال فحصها.")
+            }
+
+            val sha256 = digest.digest().joinToString("") { byte ->
+                "%02x".format(byte.toInt() and 0xff)
+            }
+            prefs.edit()
+                .putString("staged_iso_uri", rawUri)
+                .putLong("staged_iso_size", isoSize)
+                .putString("staged_iso_sha256", sha256)
+                .apply()
+            return destination
+        } catch (error: Throwable) {
+            temporary.delete()
+            throw IllegalStateException(
+                "تعذّر تجهيز نسخة ISO محلية لـQEMU بعد نسخ ${copiedBytes} من ${isoSize} بايت: " +
+                    (error.message ?: error.javaClass.simpleName),
+                error
+            )
+        }
+    }
+
     @PluginMethod
     fun chooseWindowsIso(call: PluginCall) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -774,6 +903,7 @@ class GharbVmPlugin : Plugin() {
             }
         } catch (_: Exception) {}
         prefs.edit().remove("windows_iso_uri").remove("windows_iso_name").remove("windows_iso_size").remove("windows_iso_validated").apply()
+        if (vmProcessPreferences().getInt("pid", -1) <= 0) clearStagedWindowsIso()
         call.resolve(JSObject().apply { put("forgotten", true) })
     }
 
@@ -1339,7 +1469,10 @@ class GharbVmPlugin : Plugin() {
      * The floppy contains only a read-only diagnostic program; no guest hard
      * disk is attached, so this probe cannot alter the user's Windows disk.
      */
-    private fun verifySelectedWindowsIsoWithBios(root: File, isoFd: Int) {
+    private fun verifySelectedWindowsIsoWithBios(root: File, isoFile: File) {
+        if (!isoFile.isFile || !isoFile.canRead() || isoFile.length() < 64L * 1024L) {
+            throw IllegalStateException("نسخة ISO المحلية غير موجودة أو غير قابلة للقراءة.")
+        }
         val executable = File(root, "bin/qemu-system-x86_64")
         val firmwareDirectory = File(root, "share/qemu")
         val firmware = File(firmwareDirectory, "bios-256k.bin")
@@ -1385,7 +1518,7 @@ class GharbVmPlugin : Plugin() {
                 "-L", firmwareDirectory.absolutePath,
                 "-bios", firmware.absolutePath,
                 "-drive", "file=/proc/self/fd/$floppyFd,if=floppy,index=0,format=raw,readonly=on",
-                "-drive", "file=/proc/self/fd/$isoFd,format=raw,if=ide,index=2,media=cdrom,readonly=on",
+                "-drive", "file=${isoFile.absolutePath},format=raw,if=ide,index=2,media=cdrom,readonly=on",
                 "-boot", "order=a,strict=on",
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                 "-display", "none",
@@ -1409,7 +1542,7 @@ class GharbVmPlugin : Plugin() {
                 arguments,
                 environment,
                 root.absolutePath,
-                intArrayOf(floppyFd, isoFd),
+                intArrayOf(floppyFd),
                 logFd
             )
             if (pid <= 0) {
@@ -1463,36 +1596,17 @@ class GharbVmPlugin : Plugin() {
         // No Windows disk image is opened, attached or modified.
         bridge.saveCall(call)
         val worker = Thread({
-            var isoFd = -1
             try {
                 if (!isQemuEngineReady()) {
                     throw IllegalStateException("جهّز محرك QEMU واجتز اختبار BIOS أولاً.")
                 }
 
-                val storage = externalDrivePreferences()
-                val rawIso = storage.getString("windows_iso_uri", null)
-                    ?: throw IllegalStateException("اختر ملف Windows ISO أولاً.")
-                val isoUri = Uri.parse(rawIso)
-                val permission = context.contentResolver.persistedUriPermissions
-                    .firstOrNull { it.uri == isoUri }
-                if (permission?.isReadPermission != true) {
-                    throw IllegalStateException("صلاحية قراءة ملف ISO غير متاحة؛ أعد اختياره.")
-                }
-
-                val descriptor = context.contentResolver.openFileDescriptor(isoUri, "r")
-                    ?: throw IllegalStateException("تعذّرت قراءة ملف Windows ISO.")
-                isoFd = descriptor.use { pfd ->
-                    validateWindowsIsoFileDescriptor(pfd.fileDescriptor, pfd.statSize)
-                    android.system.Os.lseek(
-                        pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
-                    )
-                    pfd.detachFd()
-                }
-
-                verifySelectedWindowsIsoWithBios(qemuRuntimeDirectory(), isoFd)
+                // This is the exact local ISO path that the full Windows VM will use.
+                val stagedIso = stageSelectedWindowsIsoForQemu()
+                verifySelectedWindowsIsoWithBios(qemuRuntimeDirectory(), stagedIso)
                 call.resolve(JSObject().apply {
                     put("success", true)
-                    put("message", "نجح BIOS في قراءة قطاع الإقلاع وكتالوج El Torito وأول قطاع من صورة الإقلاع في ملف ISO الحقيقي. لم يتم تشغيل Windows أو فتح قرصه.")
+                    put("message", "نجح BIOS في قراءة قطاع الإقلاع وكتالوج El Torito وأول قطاع من صورة الإقلاع من نسخة ISO المحلية التي سيستخدمها QEMU. لم يتم تشغيل Windows أو فتح قرصه.")
                     put("diskAttached", false)
                     put("windowsStarted", false)
                 })
@@ -1500,9 +1614,6 @@ class GharbVmPlugin : Plugin() {
                 val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
                 call.reject("فشل اختبار قراءة Windows ISO بواسطة BIOS: $detail")
             } finally {
-                try {
-                    if (isoFd >= 0) android.os.ParcelFileDescriptor.adoptFd(isoFd).close()
-                } catch (_: Exception) {}
                 bridge.releaseCall(call)
             }
         }, "gharb-selected-iso-bios-probe")
@@ -1621,8 +1732,8 @@ class GharbVmPlugin : Plugin() {
         bridge.saveCall(call)
         val worker = Thread({
             var diskFd = -1
-            var isoFd = -1
             var logFd = -1
+            var stagedIsoFile: File? = null
             var launchedPid = -1
             try {
                 if (!isQemuEngineReady()) {
@@ -1690,25 +1801,13 @@ class GharbVmPlugin : Plugin() {
                     }
                 }
 
-                val inheritedFds = if (installMode) {
-                    val isoRaw = storage.getString("windows_iso_uri", null)
-                        ?: throw IllegalStateException("اختر ملف Windows ISO أولاً.")
-                    val isoUri = Uri.parse(isoRaw)
-                    val isoPfd = context.contentResolver.openFileDescriptor(isoUri, "r")
-                        ?: throw IllegalStateException("تعذّرت قراءة ملف Windows ISO.")
-                    isoFd = isoPfd.use { descriptor ->
-                        // Validate the exact SAF descriptor that will be inherited by QEMU,
-                        // not a separate descriptor opened earlier for the same document URI.
-                        validateWindowsIsoFileDescriptor(descriptor.fileDescriptor, descriptor.statSize)
-                        // QEMU inherits this already-open SAF descriptor. Keep its
-                        // shared file offset at byte zero so the ISO is read from its volume start.
-                        android.system.Os.lseek(descriptor.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET)
-                        descriptor.detachFd()
-                    }
-                    intArrayOf(diskFd, isoFd)
-                } else {
-                    intArrayOf(diskFd)
+                if (installMode) {
+                    // Stage the selected SAF ISO as a normal private file. QEMU no longer
+                    // reopens a document-provider descriptor through /proc/self/fd.
+                    stagedIsoFile = stageSelectedWindowsIsoForQemu()
                 }
+                // Only the writable Windows disk descriptor is inherited by QEMU.
+                val inheritedFds = intArrayOf(diskFd)
 
                 val runtime = qemuRuntimeDirectory()
                 val executable = File(runtime, "bin/qemu-system-x86_64")
@@ -1723,7 +1822,10 @@ class GharbVmPlugin : Plugin() {
                 // the real Windows VM is started. The Windows disk is not attached
                 // to this diagnostic QEMU process.
                 if (installMode) {
-                    verifySelectedWindowsIsoWithBios(runtime, isoFd)
+                    verifySelectedWindowsIsoWithBios(
+                        runtime,
+                        stagedIsoFile ?: throw IllegalStateException("لم يتم تجهيز نسخة ISO المحلية.")
+                    )
                 }
 
                 val config = vmConfigJson()
@@ -1758,7 +1860,9 @@ class GharbVmPlugin : Plugin() {
                     args.add("-drive")
                     // Force raw format: /proc/self/fd has no .iso suffix, so do not
                     // leave QEMU to guess the image format from a descriptor path.
-                    args.add("id=gharb_windows_iso,file=/proc/self/fd/$isoFd,format=raw,if=ide,index=2,media=cdrom,readonly=on")
+                    val isoFile = stagedIsoFile
+                        ?: throw IllegalStateException("نسخة ISO المحلية غير جاهزة.")
+                    args.add("id=gharb_windows_iso,file=${isoFile.absolutePath},format=raw,if=ide,index=2,media=cdrom,readonly=on")
                 }
 
                 val logDirectory = File(context.filesDir, "gharb/logs")
@@ -1766,10 +1870,21 @@ class GharbVmPlugin : Plugin() {
                     throw IllegalStateException("تعذّر إنشاء مجلد سجل GHARB.")
                 }
                 val logFile = File(logDirectory, "windows-vm.log")
+                logFile.writeText(buildString {
+                    appendLine("GHARB QEMU launch diagnostics")
+                    appendLine("Machine: pc, accelerator: TCG")
+                    appendLine("Boot mode: ${if (installMode) "CD-ROM first" else "virtual disk first"}")
+                    appendLine("Windows disk: /proc/self/fd/$diskFd (raw, read-write)")
+                    appendLine("ISO backing file: ${stagedIsoFile?.absolutePath ?: "not attached"}")
+                    appendLine("ISO backing size: ${stagedIsoFile?.length() ?: 0L} bytes")
+                    appendLine("QEMU argv:")
+                    args.forEachIndexed { index, value -> appendLine("[$index] $value") }
+                    appendLine("----- QEMU stderr/stdout follows -----")
+                })
                 val logPfd = android.os.ParcelFileDescriptor.open(
                     logFile,
                     android.os.ParcelFileDescriptor.MODE_CREATE or
-                        android.os.ParcelFileDescriptor.MODE_TRUNCATE or
+                        android.os.ParcelFileDescriptor.MODE_APPEND or
                         android.os.ParcelFileDescriptor.MODE_WRITE_ONLY
                 )
                 logFd = logPfd.use { it.detachFd() }
@@ -1850,7 +1965,6 @@ class GharbVmPlugin : Plugin() {
                 call.reject("تعذّر تشغيل الكمبيوتر الافتراضي: ${error.message}")
             } finally {
                 try { if (diskFd >= 0) android.os.ParcelFileDescriptor.adoptFd(diskFd).close() } catch (_: Exception) {}
-                try { if (isoFd >= 0) android.os.ParcelFileDescriptor.adoptFd(isoFd).close() } catch (_: Exception) {}
                 try { if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close() } catch (_: Exception) {}
                 bridge.releaseCall(call)
             }
@@ -1871,6 +1985,7 @@ class GharbVmPlugin : Plugin() {
         if (!running && pid > 0) {
             prefs.edit().remove("pid").remove("vnc_websocket_port").apply()
             context.stopService(Intent(context, GharbVmForegroundService::class.java))
+            clearStagedWindowsIso()
         }
         call.resolve(JSObject().apply {
             put("running", running)
@@ -1886,6 +2001,8 @@ class GharbVmPlugin : Plugin() {
         val logs = listOf(
             "سجل فحص محرك QEMU (يحتوي خطأ ROM/BIOS إن حدث أثناء التجهيز)" to
                 File(context.filesDir, "gharb/runtime/qemu-tcg-smoke.log"),
+            "سجل اختبار BIOS لنسخة ISO المحلية" to
+                File(context.filesDir, "gharb/logs/windows-iso-bios-probe.log"),
             "سجل تشغيل Windows" to
                 File(context.filesDir, "gharb/logs/windows-vm.log")
         )
@@ -1939,6 +2056,7 @@ class GharbVmPlugin : Plugin() {
             if (pid > 0) GharbNativeProcess.stop(pid)
             prefs.edit().remove("pid").apply()
             context.stopService(Intent(context, GharbVmForegroundService::class.java))
+            clearStagedWindowsIso()
             call.resolve(JSObject().apply { put("stopped", true) })
         } catch (error: Exception) {
             call.reject("تعذّر إيقاف الكمبيوتر الافتراضي: ${error.message}")
