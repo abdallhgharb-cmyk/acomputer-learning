@@ -1299,6 +1299,164 @@ class GharbVmPlugin : Plugin() {
         }
     }
 
+    /**
+     * Creates a 1.44 MiB diagnostic floppy. Its real-mode boot sector uses
+     * SeaBIOS INT 13h extensions to read LBA 17 from the ACTUAL selected ISO
+     * through the inherited SAF descriptor, verify the El Torito descriptor,
+     * then read the boot catalog and first boot-image sector. It reports a
+     * distinct isa-debug-exit code for each failed stage.
+     */
+    private fun createCdromReadProbeFloppy(file: File) {
+        val code = intArrayOf(
+            250, 49, 192, 142, 216, 142, 192, 142, 208, 188, 0, 124, 251, 190, 160, 124,
+            178, 224, 180, 66, 205, 19, 114, 110, 128, 62, 0, 126, 0, 117, 107, 102,
+            129, 62, 1, 126, 67, 68, 48, 48, 117, 96, 129, 62, 5, 126, 49, 1,
+            117, 88, 128, 62, 6, 126, 1, 117, 81, 102, 161, 71, 126, 102, 163, 168,
+            124, 190, 160, 124, 178, 224, 180, 66, 205, 19, 114, 66, 128, 62, 0, 126,
+            1, 117, 63, 128, 62, 1, 126, 0, 117, 56, 128, 62, 30, 126, 85, 117,
+            49, 128, 62, 31, 126, 170, 117, 42, 128, 62, 32, 126, 136, 117, 35, 102,
+            161, 40, 126, 102, 163, 168, 124, 190, 160, 124, 178, 224, 180, 66, 205, 19,
+            114, 20, 176, 16, 235, 18, 176, 32, 235, 14, 176, 48, 235, 10, 176, 64,
+            235, 6, 176, 80, 235, 2, 176, 96, 186, 244, 0, 238, 244, 235, 249, 144,
+            16, 0, 1, 0, 0, 126, 0, 0, 17, 0, 0, 0, 0, 0, 0, 0
+        ).map { it.toByte() }.toByteArray()
+
+        val bootSector = ByteArray(512)
+        code.copyInto(bootSector)
+        bootSector[510] = 0x55
+        bootSector[511] = 0xaa.toByte()
+
+        RandomAccessFile(file, "rw").use { floppy ->
+            floppy.setLength(1_474_560L)
+            floppy.seek(0L)
+            floppy.write(bootSector)
+            floppy.fd.sync()
+        }
+    }
+
+    /**
+     * Tests the selected Windows ISO itself, not a synthetic stand-in.
+     * The floppy contains only a read-only diagnostic program; no guest hard
+     * disk is attached, so this probe cannot alter the user's Windows disk.
+     */
+    private fun verifySelectedWindowsIsoWithBios(root: File, isoFd: Int) {
+        val executable = File(root, "bin/qemu-system-x86_64")
+        val firmwareDirectory = File(root, "share/qemu")
+        val firmware = File(firmwareDirectory, "bios-256k.bin")
+        val linker = File("/system/bin/linker64")
+        if (!executable.canExecute() || !firmware.isFile || !linker.canExecute()) {
+            throw IllegalStateException("QEMU or BIOS files are unavailable for the selected ISO read test.")
+        }
+
+        val suffix = System.currentTimeMillis()
+        val floppyFile = File(context.cacheDir, "gharb-real-iso-probe-$suffix.img")
+        val logDirectory = File(context.filesDir, "gharb/logs")
+        if (!logDirectory.exists() && !logDirectory.mkdirs()) {
+            throw IllegalStateException("تعذّر إنشاء مجلد سجل فحص ISO.")
+        }
+        val logFile = File(logDirectory, "windows-iso-bios-probe.log")
+        var floppyFd = -1
+        var logFd = -1
+        var pid = -1
+
+        try {
+            createCdromReadProbeFloppy(floppyFile)
+            val floppyDescriptor = android.os.ParcelFileDescriptor.open(
+                floppyFile,
+                android.os.ParcelFileDescriptor.MODE_READ_ONLY
+            )
+            floppyFd = floppyDescriptor.use { it.detachFd() }
+
+            val logDescriptor = android.os.ParcelFileDescriptor.open(
+                logFile,
+                android.os.ParcelFileDescriptor.MODE_CREATE or
+                    android.os.ParcelFileDescriptor.MODE_TRUNCATE or
+                    android.os.ParcelFileDescriptor.MODE_WRITE_ONLY
+            )
+            logFd = logDescriptor.use { it.detachFd() }
+
+            val arguments = arrayOf(
+                executable.absolutePath,
+                "-machine", "pc,accel=tcg",
+                "-cpu", "qemu64",
+                "-m", "128",
+                "-smp", "1",
+                "-vga", "std",
+                "-L", firmwareDirectory.absolutePath,
+                "-bios", firmware.absolutePath,
+                "-drive", "file=/proc/self/fd/$floppyFd,if=floppy,index=0,format=raw,readonly=on",
+                "-drive", "file=/proc/self/fd/$isoFd,format=raw,if=ide,index=2,media=cdrom,readonly=on",
+                "-boot", "order=a",
+                "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+                "-display", "none",
+                "-monitor", "none",
+                "-serial", "none",
+                "-parallel", "none",
+                "-no-reboot"
+            )
+            val environment = arrayOf(
+                "LD_LIBRARY_PATH=${File(root, "lib").absolutePath}",
+                "QEMU_DATADIR=${firmwareDirectory.absolutePath}",
+                "HOME=${context.filesDir.absolutePath}",
+                "TMPDIR=${context.cacheDir.absolutePath}",
+                "ANDROID_ROOT=/system",
+                "ANDROID_DATA=/data",
+                "PATH=/system/bin"
+            )
+
+            pid = GharbNativeProcess.start(
+                linker.absolutePath,
+                arguments,
+                environment,
+                root.absolutePath,
+                intArrayOf(floppyFd, isoFd),
+                logFd
+            )
+            if (pid <= 0) {
+                throw IllegalStateException("تعذّر بدء اختبار قراءة ISO بواسطة BIOS (native error $pid).")
+            }
+
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15)
+            var exitCode = -1
+            while (System.nanoTime() < deadline) {
+                val state = GharbNativeProcess.poll(pid)
+                if (state != -1) {
+                    exitCode = state
+                    break
+                }
+                Thread.sleep(50)
+            }
+
+            if (exitCode != 33) {
+                val output = if (logFile.isFile) logFile.readText().takeLast(2400) else ""
+                val stage = when (exitCode) {
+                    65 -> "BIOS لم يستطع قراءة قطاع ISO رقم 17 (El Torito boot record)."
+                    97 -> "قُرئ القطاع 17 لكن توقيع CD001 أو إصدار واصف الإقلاع غير صحيح."
+                    129 -> "قُرئ واصف الإقلاع، لكن BIOS فشل في قراءة كتالوج El Torito."
+                    161 -> "قُرئ كتالوج El Torito لكن مدخل الإقلاع أو توقيعه غير صحيح."
+                    193 -> "قُرئ الكتالوج، لكن BIOS فشل في قراءة أول قطاع من صورة الإقلاع."
+                    -1 -> "لم يكمل BIOS الاختبار خلال 15 ثانية؛ لم يتم تأكيد قراءة ISO."
+                    else -> "انتهى اختبار BIOS برمز غير متوقع ($exitCode)."
+                }
+                throw IllegalStateException(
+                    "فشل اختبار ملف Windows ISO الحقيقي: $stage سجل QEMU: ${output.ifBlank { "لا توجد رسائل إضافية." }} " +
+                        "السجل محفوظ في: ${logFile.absolutePath}"
+                )
+            }
+        } finally {
+            if (pid > 0 && GharbNativeProcess.poll(pid) == -1) {
+                try { GharbNativeProcess.stop(pid) } catch (_: Exception) {}
+            }
+            try {
+                if (floppyFd >= 0) android.os.ParcelFileDescriptor.adoptFd(floppyFd).close()
+            } catch (_: Exception) {}
+            try {
+                if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close()
+            } catch (_: Exception) {}
+            floppyFile.delete()
+        }
+    }
+
     @PluginMethod
     fun getEngineBundleStatus(call: PluginCall) {
         val available = try {
@@ -1500,6 +1658,14 @@ class GharbVmPlugin : Plugin() {
                 val firmware = File(firmwareDirectory, "bios-256k.bin")
                 if (!executable.canExecute() || !firmware.isFile) {
                     throw IllegalStateException("ملفات محرك QEMU أو BIOS غير مكتملة.")
+                }
+
+                // Use the exact selected ISO descriptor to verify that SeaBIOS can
+                // read its boot record, catalog and first boot-image sector before
+                // the real Windows VM is started. The Windows disk is not attached
+                // to this diagnostic QEMU process.
+                if (installMode) {
+                    verifySelectedWindowsIsoWithBios(runtime, isoFd)
                 }
 
                 val config = vmConfigJson()
