@@ -4,6 +4,8 @@ apply plugin: 'kotlin-android'
 android {
     namespace "com.pcmaster.simulator"
     compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion "27.2.12479018"
+    ndkVersion "27.2.12479018"
     defaultConfig {
         applicationId "com.pcmaster.simulator"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -11,6 +13,12 @@ android {
         versionCode 7
         versionName "1.7"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters "arm64-v8a" }
+        externalNativeBuild { cmake { cppFlags "-std=c++17" } }
+        ndk { abiFilters "arm64-v8a" }
+        externalNativeBuild {
+            cmake { cppFlags "-std=c++17" }
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -40,6 +48,43 @@ android {
         jvmTarget = '21'
     }
     buildTypes {
+        debug {
+            // Keep GHARB test builds installable beside the user's existing PC MASTER APK.
+            // Install touch/VM regression APK beside older GHARB tests; never replace their private disk data.
+            applicationIdSuffix ".gharbtesttouch"
+            versionNameSuffix "-gharbtesttouch"
+        }
+        diagnostic {
+            // Safe companion build: install beside the existing GHARB app without replacing its private data.
+            initWith debug
+            applicationIdSuffix ".gharbdiag"
+            versionNameSuffix "-gharbdiag"
+            resValue "string", "app_name", "GHARB Diagnostic"
+            resValue "string", "title_activity_main", "GHARB Diagnostic"
+            matchingFallbacks = ['debug']
+        }
+        bootfix {
+            // Package: com.pcmaster.simulator.gharbbootprobe.
+            // This ISO-probe package has a fresh ID so it installs beside every older
+            // GHARB build. Never uninstall or replace an existing app to run this test.
+            initWith debug
+            applicationIdSuffix ".gharbbootprobe"
+            versionNameSuffix "-gharbbootprobe"
+            resValue "string", "app_name", "GHARB ISO Probe"
+            resValue "string", "title_activity_main", "GHARB ISO Probe"
+            matchingFallbacks = ['debug']
+        }
+        cdpathfix {
+            // Package: com.pcmaster.simulator.gharbcdpathfix.
+            // Isolated build that stages the existing ISO into app-private storage
+            // and reads it by a normal path, without replacing prior GHARB installs.
+            initWith debug
+            applicationIdSuffix ".gharbcdpathfix2"
+            versionNameSuffix "-gharbcdpathfix2"
+            resValue "string", "app_name", "GHARB CD Path Fix"
+            resValue "string", "title_activity_main", "GHARB CD Path Fix"
+            matchingFallbacks = ['debug']
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release
@@ -47,6 +92,18 @@ android {
             minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file("src/main/cpp/CMakeLists.txt")
+            version "3.22.1"
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file("src/main/cpp/CMakeLists.txt")
+            version "3.22.1"
         }
     }
     packaging {

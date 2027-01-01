@@ -94,14 +94,27 @@ describe('Keyboard3DLayout', () => {
 });
 
 describe('BrowserSearchNavigation', () => {
-  it('turns plain search keywords into search.pcmaster?q=... URL', () => {
+  it('keeps plain Edge searches in the built-in live web browser', () => {
     const st = useSimulatorStore.getState();
     const tabId = st.desktop.activeBrowserTabId;
     st.browserNavigate(tabId, 'hardware');
     const updated = useSimulatorStore
       .getState()
       .desktop.browserTabs.find((t) => t.id === tabId);
-    expect(updated?.url).toBe('https://search.pcmaster?q=hardware');
+    expect(updated?.url).toBe('https://www.google.com/search?igu=1&q=hardware');
+  });
+
+  it('keeps plain Chrome searches in the built-in live web browser', () => {
+    const st = useSimulatorStore.getState();
+    const tabId =
+      st.desktop.activeChromeTabId ||
+      st.desktop.chromeTabs?.[0]?.id ||
+      'chrome_tab_home';
+    st.browserNavigate(tabId, 'firmware', 'chrome');
+    const updated = useSimulatorStore
+      .getState()
+      .desktop.chromeTabs?.find((t) => t.id === tabId);
+    expect(updated?.url).toBe('https://www.google.com/search?igu=1&q=firmware');
   });
 });
 
@@ -144,6 +157,76 @@ describe('FileSystemEngine', () => {
 
     vfs = restoreNodesFromRecycleBin(vfs, [folder.id]);
     expect(vfs[folder.id].parentId).toBe(ROOT_IDS.DOCUMENTS);
+  });
+
+  it('preserves spreadsheet contents and nested folders through ZIP extraction', () => {
+    let vfs = createInitialVFS();
+    const folderResult = createNode(vfs, {
+      name: 'CourseFiles',
+      parentId: ROOT_IDS.DOCUMENTS,
+      type: 'folder',
+    });
+    vfs = folderResult.vfs;
+
+    const sheetResult = createNode(vfs, {
+      name: 'Scores.xlsx',
+      parentId: folderResult.node.id,
+      type: 'spreadsheet',
+      tableData: [
+        ['Student', 'Score'],
+        ['A', '95'],
+        ['B', '88'],
+      ],
+      sizeLabel: '5 KB',
+    });
+    vfs = sheetResult.vfs;
+
+    const compressed = compressNodesToZip(
+      vfs,
+      [folderResult.node.id],
+      ROOT_IDS.DOCUMENTS,
+    );
+    vfs = compressed.vfs;
+    expect(compressed.zipNode?.zipEntries).toHaveLength(2);
+
+    vfs = extractZipNode(vfs, compressed.zipNode!.id);
+    const extractedRoot = getChildren(vfs, ROOT_IDS.DOCUMENTS).find(
+      (n) => n.name === 'CourseFiles_Extracted',
+    );
+    expect(extractedRoot).toBeDefined();
+
+    const restoredFolder = getChildren(vfs, extractedRoot!.id).find(
+      (n) => n.name === 'CourseFiles',
+    );
+    expect(restoredFolder?.type).toBe('folder');
+
+    const restoredSheet = getChildren(vfs, restoredFolder!.id).find(
+      (n) => n.name === 'Scores.xlsx',
+    );
+    expect(restoredSheet?.type).toBe('spreadsheet');
+    expect(restoredSheet?.tableData).toEqual([
+      ['Student', 'Score'],
+      ['A', '95'],
+      ['B', '88'],
+    ]);
+  });
+
+  it('retains installed-app shortcut targets when files are copied', () => {
+    let vfs = createInitialVFS();
+    const shortcut = createNode(vfs, {
+      name: 'Spreadsheet Shortcut.lnk',
+      parentId: ROOT_IDS.DOCUMENTS,
+      type: 'shortcut',
+      appInstallId: 'spreadsheet',
+    });
+    vfs = shortcut.vfs;
+
+    vfs = copyNodesToFolder(vfs, [shortcut.node.id], ROOT_IDS.DESKTOP);
+    const copied = getChildren(vfs, ROOT_IDS.DESKTOP).find(
+      (n) => n.name === 'Spreadsheet Shortcut.lnk',
+    );
+    expect(copied?.type).toBe('shortcut');
+    expect(copied?.appInstallId).toBe('spreadsheet');
   });
 });
 
@@ -358,7 +441,7 @@ describe('PartBFeatures', () => {
     st.browserNavigate(chromeTabId!, 'عبدالله غارب الشمري', 'chrome');
     const updated = useSimulatorStore.getState();
     const chromeTab = (updated.desktop.chromeTabs || []).find((t) => t.id === chromeTabId);
-    expect(chromeTab?.url).toContain('google.com/search?q=');
+    expect(chromeTab?.url).toContain('google.com/search?igu=1&q=');
     expect(decodeURIComponent(chromeTab?.url || '')).toContain('عبدالله غارب الشمري');
   });
 

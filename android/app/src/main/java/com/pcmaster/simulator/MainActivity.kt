@@ -3,6 +3,7 @@ package com.pcmaster.simulator
 import android.os.Bundle
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
 import androidx.activity.OnBackPressedCallback
 import com.getcapacitor.BridgeActivity
 
@@ -20,6 +21,7 @@ class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(ScreenRecorderPlugin::class.java)
         registerPlugin(DeviceStoragePlugin::class.java)
+        registerPlugin(GharbVmPlugin::class.java)
         super.onCreate(savedInstanceState)
 
         bridge?.webView?.let { webView ->
@@ -31,6 +33,8 @@ class MainActivity : BridgeActivity() {
                 setSupportZoom(false)
                 builtInZoomControls = false
                 displayZoomControls = false
+                // Permit GHARB's loopback-only QEMU VNC WebSocket from the packaged secure WebView origin.
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             }
             webView.addJavascriptInterface(AndroidHostBridge(), "PCMasterAndroidHost")
         }

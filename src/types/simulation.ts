@@ -14,7 +14,7 @@ export type WorkspaceView =
   | 'screen_focus'
   | 'pc_mirror';
 
-export type MainSection = 'home' | 'simulator' | 'curriculum';
+export type MainSection = 'home' | 'simulator' | 'curriculum' | 'gharb';
 
 export type HardwarePartId =
   | 'screen'
@@ -50,7 +50,8 @@ export type AppId =
   | 'terminal'
   | 'taskmgr'
   | 'sysinfo'
-  | 'pcmirror';
+  | 'pcmirror'
+  | 'spreadsheet';
 
 export type VFSNodeType =
   | 'folder'
@@ -61,7 +62,28 @@ export type VFSNodeType =
   | 'video'
   | 'zip'
   | 'installer'
+  | 'spreadsheet'
   | 'shortcut';
+
+export interface VFSArchiveEntry {
+  name: string;
+  type: VFSNodeType;
+  path?: string[];
+  content?: string;
+  richHtml?: string;
+  tableData?: string[][];
+  embeddedImages?: string[];
+  imageSrc?: string;
+  mediaTrackId?: string;
+  appInstallId?: AppId;
+  shortcutTargetId?: string;
+  externalUrl?: string;
+  hostDrive?: DriveLetter;
+  hostPath?: string[];
+  mimeType?: string;
+  fileSizeBytes?: number;
+  sizeLabel?: string;
+}
 
 export interface VFSNode {
   id: string;
@@ -74,7 +96,7 @@ export interface VFSNode {
   embeddedImages?: string[];
   imageSrc?: string;
   mediaTrackId?: string;
-  zipEntries?: Array<{ name: string; content: string; type: VFSNodeType }>;
+  zipEntries?: VFSArchiveEntry[];
   appInstallId?: AppId;
   shortcutTargetId?: string;
   externalUrl?: string;

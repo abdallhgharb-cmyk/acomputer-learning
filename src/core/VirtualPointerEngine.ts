@@ -182,15 +182,74 @@ export function dispatchVirtualMove() {
     updateRangeInputFromClientX(activeRangeEl, clientX);
   }
 
-  if (!target) return;
-
-  if (lastHoveredEl && lastHoveredEl !== target) {
-    lastHoveredEl.dispatchEvent(
-      new MouseEvent('mouseout', { bubbles: true, clientX, clientY }),
+  const previous = lastHoveredEl?.isConnected ? lastHoveredEl : null;
+  if (previous && previous !== target) {
+    previous.dispatchEvent(
+      new PointerEvent('pointerout', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        relatedTarget: target,
+      }),
+    );
+    previous.dispatchEvent(
+      new MouseEvent('mouseout', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        relatedTarget: target,
+      }),
     );
   }
-  lastHoveredEl = target;
 
+  if (!target) {
+    lastHoveredEl = null;
+    return;
+  }
+
+  if (previous !== target) {
+    target.dispatchEvent(
+      new PointerEvent('pointerover', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        relatedTarget: previous,
+      }),
+    );
+    target.dispatchEvent(
+      new MouseEvent('mouseover', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        relatedTarget: previous,
+      }),
+    );
+  }
+
+  lastHoveredEl = target;
+  target.dispatchEvent(
+    new PointerEvent('pointermove', {
+      bubbles: true,
+      cancelable: true,
+      clientX,
+      clientY,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: -1,
+      buttons: draggingActive ? 1 : 0,
+    }),
+  );
   target.dispatchEvent(
     new MouseEvent('mousemove', {
       bubbles: true,
@@ -200,18 +259,6 @@ export function dispatchVirtualMove() {
       buttons: draggingActive ? 1 : 0,
     }),
   );
-  if (draggingActive) {
-    target.dispatchEvent(
-      new PointerEvent('pointermove', {
-        bubbles: true,
-        cancelable: true,
-        clientX,
-        clientY,
-        pointerId: 1,
-        buttons: 1,
-      }),
-    );
-  }
 }
 
 export function dispatchVirtualLeftDown() {
@@ -472,6 +519,12 @@ export function dispatchVirtualRightClick() {
   if (!target) return;
 
   target.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, clientX, clientY,
+      button: 2, buttons: 2, pointerId: 2, pointerType: 'mouse',
+    }),
+  );
+  target.dispatchEvent(
     new MouseEvent('mousedown', {
       bubbles: true,
       cancelable: true,
@@ -479,6 +532,12 @@ export function dispatchVirtualRightClick() {
       clientY,
       button: 2,
       buttons: 2,
+    }),
+  );
+  target.dispatchEvent(
+    new PointerEvent('pointerup', {
+      bubbles: true, cancelable: true, clientX, clientY,
+      button: 2, buttons: 0, pointerId: 2, pointerType: 'mouse',
     }),
   );
   target.dispatchEvent(

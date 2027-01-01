@@ -4,6 +4,7 @@ import {
   Box,
   Cast,
   HelpCircle,
+  HardDrive,
   Home,
   Laptop,
   Maximize2,
@@ -17,6 +18,7 @@ import { useSimulatorStore } from './store/useSimulatorStore';
 import { hapticTap } from './core/HapticsEngine';
 import { HomeDashboard } from './components/Learning/HomeDashboard';
 import { CurriculumView } from './components/Learning/CurriculumView';
+import { GharbVmPanel } from './components/Gharb/GharbVmPanel';
 import { LaptopStudio3D } from './components/Laptop3D/LaptopStudio3D';
 import { LaptopWorkstation } from './components/Workstation/LaptopWorkstation';
 import { LearningDock } from './components/Learning/LearningDock';
@@ -224,6 +226,15 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setMainSection('gharb')}
+              className={`whitespace-nowrap shrink-0 transition-colors ${
+                mainSection === 'gharb' ? 'text-sky-700 font-semibold' : 'hover:text-slate-900'
+              }`}
+            >
+              {language === 'ar' ? 'GHARB الافتراضي' : 'GHARB Virtual PC'}
+            </button>
+            <button
+              type="button"
               onClick={() => setMainSection('curriculum')}
               className={`whitespace-nowrap shrink-0 transition-colors ${
                 mainSection === 'curriculum'
@@ -272,6 +283,7 @@ export default function App() {
       <main className={`flex-1 ${!isImmersive3D ? 'pb-20 md:pb-0' : ''}`}>
         {mainSection === 'home' && <HomeDashboard />}
         {mainSection === 'curriculum' && <CurriculumView />}
+        {mainSection === 'gharb' && <GharbVmPanel />}
         {mainSection === 'simulator' &&
           (isImmersive3D ? (
             <div className="relative w-full p-2 sm:p-3 bg-[#D9D4CA] min-h-screen">
@@ -289,6 +301,7 @@ export default function App() {
                     setImmersiveChromeOpen(true);
                   }
                 }}
+                onOpenGharb={() => setMainSection('gharb')}
                 recordingActive={recorder.status !== 'idle'}
               />
             </div>
@@ -464,6 +477,7 @@ export default function App() {
                           setWorkspaceView('pc_mirror');
                         }
                       }}
+                      onOpenGharb={() => setMainSection('gharb')}
                       recordingActive={recorder.status !== 'idle'}
                     />
                   ) : workspaceView === 'pc_mirror' ? (
@@ -488,7 +502,7 @@ export default function App() {
           aria-label="Mobile Navigation"
           className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-safe no-print shadow-[0_-2px_10px_rgba(15,23,42,0.06)]"
         >
-          <div className="grid grid-cols-4 h-15">
+          <div className="grid grid-cols-5 h-15">
             <button
               type="button"
               onClick={() => {
@@ -541,6 +555,19 @@ export default function App() {
             >
               <Cast className="w-5 h-5" />
               <span>{language === 'ar' ? 'كمبيوترك' : 'Real PC'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap('light');
+                setMainSection('gharb');
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                mainSection === 'gharb' ? 'text-sky-600' : 'text-slate-500'
+              }`}
+            >
+              <HardDrive className="w-5 h-5" />
+              <span>GHARB</span>
             </button>
             <button
               type="button"
