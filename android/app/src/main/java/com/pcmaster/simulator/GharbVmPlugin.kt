@@ -1386,7 +1386,7 @@ class GharbVmPlugin : Plugin() {
                 "-bios", firmware.absolutePath,
                 "-drive", "file=/proc/self/fd/$floppyFd,if=floppy,index=0,format=raw,readonly=on",
                 "-drive", "file=/proc/self/fd/$isoFd,format=raw,if=ide,index=2,media=cdrom,readonly=on",
-                "-boot", "order=a",
+                "-boot", "order=a,strict=on",
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                 "-display", "none",
                 "-monitor", "none",
@@ -1454,6 +1454,64 @@ class GharbVmPlugin : Plugin() {
                 if (logFd >= 0) android.os.ParcelFileDescriptor.adoptFd(logFd).close()
             } catch (_: Exception) {}
             floppyFile.delete()
+        }
+    }
+
+    @PluginMethod
+    fun testSelectedWindowsIso(call: PluginCall) {
+        // This diagnostic opens only the selected ISO and a temporary floppy.
+        // No Windows disk image is opened, attached or modified.
+        bridge.saveCall(call)
+        val worker = Thread({
+            var isoFd = -1
+            try {
+                if (!isQemuEngineReady()) {
+                    throw IllegalStateException("جهّز محرك QEMU واجتز اختبار BIOS أولاً.")
+                }
+
+                val storage = externalDrivePreferences()
+                val rawIso = storage.getString("windows_iso_uri", null)
+                    ?: throw IllegalStateException("اختر ملف Windows ISO أولاً.")
+                val isoUri = Uri.parse(rawIso)
+                val permission = context.contentResolver.persistedUriPermissions
+                    .firstOrNull { it.uri == isoUri }
+                if (permission?.isReadPermission != true) {
+                    throw IllegalStateException("صلاحية قراءة ملف ISO غير متاحة؛ أعد اختياره.")
+                }
+
+                val descriptor = context.contentResolver.openFileDescriptor(isoUri, "r")
+                    ?: throw IllegalStateException("تعذّرت قراءة ملف Windows ISO.")
+                isoFd = descriptor.use { pfd ->
+                    validateWindowsIsoFileDescriptor(pfd.fileDescriptor, pfd.statSize)
+                    android.system.Os.lseek(
+                        pfd.fileDescriptor, 0L, android.system.OsConstants.SEEK_SET
+                    )
+                    pfd.detachFd()
+                }
+
+                verifySelectedWindowsIsoWithBios(qemuRuntimeDirectory(), isoFd)
+                call.resolve(JSObject().apply {
+                    put("success", true)
+                    put("message", "نجح BIOS في قراءة قطاع الإقلاع وكتالوج El Torito وأول قطاع من صورة الإقلاع في ملف ISO الحقيقي. لم يتم تشغيل Windows أو فتح قرصه.")
+                    put("diskAttached", false)
+                    put("windowsStarted", false)
+                })
+            } catch (error: Throwable) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                call.reject("فشل اختبار قراءة Windows ISO بواسطة BIOS: $detail")
+            } finally {
+                try {
+                    if (isoFd >= 0) android.os.ParcelFileDescriptor.adoptFd(isoFd).close()
+                } catch (_: Exception) {}
+                bridge.releaseCall(call)
+            }
+        }, "gharb-selected-iso-bios-probe")
+        try {
+            worker.start()
+        } catch (error: Throwable) {
+            bridge.releaseCall(call)
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            call.reject("تعذّر بدء فحص ملف ISO: $detail")
         }
     }
 
