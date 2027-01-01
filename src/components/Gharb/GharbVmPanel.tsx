@@ -617,9 +617,9 @@ export const GharbVmPanel: React.FC = () => {
               onClick={() => void handleTestWindowsIso()}
               className="w-full rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-bold text-sky-900 disabled:opacity-40"
             >
-              {busy === 'test-iso' ? 'جارٍ فحص قطاعات ISO عبر BIOS...' : 'اختبار ISO الحقيقي بواسطة BIOS (دون تشغيل Windows)'}
+              {busy === 'test-iso' ? 'جارٍ تجهيز نسخة ISO محلية ثم فحص BIOS...' : 'تجهيز وفحص ISO محلياً بواسطة BIOS (دون تشغيل Windows)'}
             </button>
-            <p className="text-xs text-slate-600 leading-5">هذا فحص مستقل: لا يحتاج إلى اختيار قرص Windows، ولا يكتب على أي قرص، ولا يبدأ التثبيت. يفحص قراءة القطاعات من ملف ISO المحدد عبر QEMU وBIOS.</p>
+            <p className="text-xs text-slate-600 leading-5">هذا الفحص ينسخ ملف ISO الذي اخترته مسبقاً إلى ملف محلي عادي داخل مساحة GHARB (لا ينزّله من الإنترنت)، ثم يختبر قطاعات الإقلاع عبر QEMU وBIOS. يحتاج مساحة حرة إضافية بحجم ISO مع احتياطي 512MB. لا يحتاج إلى اختيار قرص Windows، ولا يكتب على أي قرص، ولا يبدأ التثبيت. تُحذف النسخة المحلية المؤقتة بعد إيقاف الجهاز الافتراضي.</p>
             {isoTestFeedback && (
               <div role={isoTestFeedback.kind === 'error' ? 'alert' : 'status'} aria-live="polite" className={isoTestFeedback.kind === 'error'
                 ? 'rounded-xl border border-red-200 bg-red-50 p-3 text-sm leading-6 text-red-800'
